@@ -2434,6 +2434,147 @@ def clean_lyrics_text(text: str) -> str:
     lines = [line.strip() for line in text.split('\n')]
     return "\n".join(lines).strip()
 
+_INSTRUMENTAL_ONLY_LYRICS_RE = re.compile(
+    r'^(?:\s*\[(?:instrumental|solo(?:\s+(?:de\s+)?[a-záéíóúñ\w\s-]+)?)\]\s*)+$',
+    re.IGNORECASE,
+)
+
+def _norm_compare_text(value: Optional[str]) -> str:
+    return re.sub(r'\s+', ' ', str(value or '')).strip().lower()
+
+def _is_instrumental_only_lyrics_text(value: Optional[str]) -> bool:
+    txt = str(value or '').strip()
+    if not txt:
+        return False
+    return bool(_INSTRUMENTAL_ONLY_LYRICS_RE.match(txt))
+
+def _resolve_persisted_track_lyrics(
+    provider_track: Optional[dict],
+    *,
+    is_instrumental: bool,
+    is_auto_lyrics: bool,
+    custom_lyrics: Optional[str],
+    style_text: Optional[str],
+) -> tuple[str, bool, str]:
+    """
+    Resuelve de forma segura (lyrics, is_instrumental, lyrics_mode) para persistir en los metadatos
+    de cada pista sin mezclar nunca el prompt STYLE con el campo LYRICS.
+    """
+    style_norm = _norm_compare_text(style_text)
+    t_dict = provider_track if isinstance(provider_track, dict) else {}
+    provider_lyrics = str(t_dict.get("lyrics") or t_dict.get("lyric") or "").strip()
+    if provider_lyrics and style_norm and _norm_compare_text(provider_lyrics) == style_norm:
+        provider_lyrics = ""
+
+    raw_custom = str(custom_lyrics or "").strip()
+    if raw_custom and style_norm and _norm_compare_text(raw_custom) == style_norm:
+        raw_custom = ""
+
+    if is_instrumental or (_is_instrumental_only_lyrics_text(raw_custom) and not provider_lyrics):
+        return ("", True, "instrumental")
+
+    if is_auto_lyrics:
+        if provider_lyrics and not _is_instrumental_only_lyrics_text(provider_lyrics):
+            return (provider_lyrics, False, "auto")
+        return ("", False, "auto")
+
+    # Modo custom: preservar la letra original enviada al generar la canción
+    if raw_custom and not _is_instrumental_only_lyrics_text(raw_custom):
+        return (raw_custom, False, "custom")
+    if provider_lyrics and not _is_instrumental_only_lyrics_text(provider_lyrics):
+        return (provider_lyrics, False, "custom")
+    return ("", False, "custom")
+
+def _build_reliable_task_lyrics_index() -> dict:
+    """
+    Construye un índice de solo lectura track_id -> {lyrics, is_instrumental, lyrics_mode}
+    a partir de las tareas persistidas para recuperar letra original de pistas anteriores
+    únicamente cuando existe coincidencia exacta por ID de pista y fuente confiable.
+    """
+    index = {}
+    all_tasks = {}
+    try:
+        persisted = load_tasks_persistent()
+        if isinstance(persisted, dict):
+            all_tasks.update(persisted)
+    except Exception:
+        pass
+    if isinstance(TASKS, dict):
+        all_tasks.update(TASKS)
+
+    for task in all_tasks.values():
+        if not isinstance(task, dict):
+            continue
+        payload = task.get("resolved_payload") or task.get("payload") or {}
+        if not isinstance(payload, dict):
+            payload = {}
+        task_tracks = task.get("tracks") or []
+        if not isinstance(task_tracks, list):
+            continue
+        style_norm = _norm_compare_text(payload.get("style"))
+        is_instr = bool(payload.get("make_instrumental")) or _is_instrumental_only_lyrics_text(payload.get("prompt"))
+        is_custom = bool(payload.get("custom_mode", True))
+        payload_prompt = str(payload.get("prompt") or "").strip()
+        if payload_prompt and style_norm and _norm_compare_text(payload_prompt) == style_norm:
+            payload_prompt = ""
+
+        for tr in task_tracks:
+            if not isinstance(tr, dict):
+                continue
+            tid = str(tr.get("id") or "").strip()
+            if not tid:
+                continue
+            tr_lyrics = str(tr.get("lyrics") or "").strip()
+            if tr_lyrics and style_norm and _norm_compare_text(tr_lyrics) == style_norm:
+                tr_lyrics = ""
+            if is_instr:
+                index[tid] = {"lyrics": "", "is_instrumental": True, "lyrics_mode": "instrumental"}
+            elif is_custom and payload_prompt and not _is_instrumental_only_lyrics_text(payload_prompt):
+                index[tid] = {"lyrics": payload_prompt, "is_instrumental": False, "lyrics_mode": "custom"}
+            elif tr_lyrics and not _is_instrumental_only_lyrics_text(tr_lyrics):
+                index[tid] = {"lyrics": tr_lyrics, "is_instrumental": False, "lyrics_mode": "custom" if is_custom else "auto"}
+    return index
+
+def _prepare_track_for_library_response(track: dict, task_lyrics_index: Optional[dict] = None) -> dict:
+    """
+    Prepara una copia de solo lectura de una pista para /api/library sin modificar
+    ni eliminar los metadatos originales persistidos en disco/Google Drive.
+    """
+    out = dict(track) if isinstance(track, dict) else {}
+    tid = str(out.get("id") or "").strip()
+    raw_lyrics = str(out.get("lyrics") or "").strip()
+    style_norm = _norm_compare_text(out.get("style"))
+    lyrics_equals_style = bool(raw_lyrics and style_norm and _norm_compare_text(raw_lyrics) == style_norm)
+
+    is_instr = bool(
+        out.get("is_instrumental") is True
+        or out.get("make_instrumental") is True
+        or str(out.get("lyrics_mode") or "").strip().lower() == "instrumental"
+        or _is_instrumental_only_lyrics_text(raw_lyrics)
+    )
+
+    if is_instr:
+        out["is_instrumental"] = True
+        if lyrics_equals_style:
+            out["lyrics"] = ""
+        return out
+
+    if lyrics_equals_style:
+        # Nunca exponer STYLE como si fuera LYRICS en la respuesta de lectura
+        out["lyrics"] = ""
+        raw_lyrics = ""
+
+    if not raw_lyrics and tid and isinstance(task_lyrics_index, dict) and tid in task_lyrics_index:
+        recovered = task_lyrics_index[tid]
+        if recovered.get("is_instrumental"):
+            out["is_instrumental"] = True
+        elif recovered.get("lyrics"):
+            out["lyrics"] = recovered["lyrics"]
+            out.setdefault("lyrics_mode", recovered.get("lyrics_mode", "custom"))
+            out.setdefault("is_instrumental", False)
+
+    return out
+
 # Alias de compatibilidad hacia atrás
 obfuscate_lyrics = clean_lyrics_text
 
@@ -5193,6 +5334,16 @@ async def _do_execute_task_recovery(task_id: str) -> dict:
                         except Exception:
                             pass
 
+                    resumed_is_instr = bool(payload.get("make_instrumental")) or _is_instrumental_only_lyrics_text(payload.get("prompt"))
+                    resumed_is_auto = (not bool(payload.get("custom_mode", True))) and (not resumed_is_instr)
+                    persisted_lyrics, persisted_instr, persisted_lyrics_mode = _resolve_persisted_track_lyrics(
+                        t,
+                        is_instrumental=resumed_is_instr,
+                        is_auto_lyrics=resumed_is_auto,
+                        custom_lyrics=(payload.get("prompt", "") if not resumed_is_auto else ""),
+                        style_text=payload.get("style", ""),
+                    )
+
                     track_info = {
                         "id": tid,
                         "title": ttitle,
@@ -5202,7 +5353,9 @@ async def _do_execute_task_recovery(task_id: str) -> dict:
                         "image_url": timage,
                         "duration": tduration,
                         "status": tstatus,
-                        "lyrics": t.get("lyrics") or payload.get("prompt", ""),
+                        "lyrics": persisted_lyrics,
+                        "is_instrumental": persisted_instr,
+                        "lyrics_mode": persisted_lyrics_mode,
                         "style": payload.get("style", ""),
                         "model": payload.get("model", task.get("model", "chirp-v4-5")),
                         "owner_email": task_owner
@@ -6788,6 +6941,13 @@ async def run_transform_task(
                                 pass
 
                         track_owner = _normalize_owner_email(TASKS.get(task_id, {}).get("owner_email"))
+                        persisted_lyrics, persisted_instr, persisted_lyrics_mode = _resolve_persisted_track_lyrics(
+                            t,
+                            is_instrumental=bool(is_instrumental),
+                            is_auto_lyrics=bool(is_auto_lyrics),
+                            custom_lyrics=(final_lyrics if (final_lyrics and not is_auto_lyrics) else lyrics),
+                            style_text=style,
+                        )
                         track_info = {
                             "id": tid,
                             "title": ttitle,
@@ -6797,7 +6957,9 @@ async def run_transform_task(
                             "image_url": timage,
                             "duration": tduration,
                             "status": tstatus,
-                            "lyrics": t.get("lyrics") or lyrics,
+                            "lyrics": persisted_lyrics,
+                            "is_instrumental": persisted_instr,
+                            "lyrics_mode": persisted_lyrics_mode,
                             "style": style,
                             "model": model,
                             "vocal_gender": vocal_gender,
@@ -7383,7 +7545,9 @@ async def api_get_library(current_user: str = Depends(get_current_user)):
             library = load_library()
         except Exception:
             pass
-    return JSONResponse(content={"status": "success", "tracks": library[::-1]})
+    task_lyrics_index = _build_reliable_task_lyrics_index()
+    enriched_tracks = [_prepare_track_for_library_response(t, task_lyrics_index) for t in library[::-1]]
+    return JSONResponse(content={"status": "success", "tracks": enriched_tracks})
 
 def _get_gdrive_verified_token_state(token_value: Optional[str], tokens_data: Optional[dict] = None) -> dict:
     tokens_data = tokens_data if isinstance(tokens_data, dict) else load_gdrive_tokens()

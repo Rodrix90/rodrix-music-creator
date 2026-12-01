@@ -153,10 +153,78 @@ details.adv[open] summary{border-bottom:1px solid var(--border)}
 .menu a:hover{background:var(--accent-dark);color:#fff}
 .icon-circle-btn.active-menu{background:var(--accent);color:#fff;border-color:var(--accent);box-shadow:0 0 12px rgba(90,103,216,0.5)}
 
-.player{background:linear-gradient(180deg,rgba(28,28,44,0.95),rgba(16,16,26,0.98));border:1px solid rgba(99,102,241,0.25);border-radius:16px;padding:20px 24px;display:none;flex-direction:column;gap:10px;box-shadow:0 12px 35px rgba(0,0,0,0.45),inset 0 1px 0 rgba(255,255,255,0.08);margin-bottom:22px}
+/* ---------- REPRODUCTOR MASTER DE BIBLIOTECA & VISUALIZADOR DE ONDA ---------- */
+.player{background:linear-gradient(180deg,rgba(26,27,45,0.96),rgba(14,15,26,0.98));border:1px solid rgba(99,102,241,0.32);border-radius:16px;padding:clamp(14px,2vw,20px) clamp(14px,2.2vw,24px);display:none;flex-direction:column;gap:clamp(10px,1.4vw,14px);box-shadow:0 14px 36px rgba(0,0,0,0.48),inset 0 1px 0 rgba(255,255,255,0.08);margin-bottom:20px;width:100%;max-width:100%;box-sizing:border-box;overflow:hidden}
 .player.show{display:flex}
-.player .pt{font-size:15px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#fff;letter-spacing:-0.2px}
+.player-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;min-width:0}
+.player-title-group{min-width:0;flex:1 1 180px;display:flex;flex-direction:column;gap:2px}
+.player .pt{font-size:clamp(13.5px,1.4vw,15.5px);font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#fff;letter-spacing:-0.2px}
+.player-sub{font-size:clamp(11px,1.1vw,12px);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.player-timer-pill{font-size:clamp(11.5px,1.15vw,12.5px);color:#C7D2FE;font-family:'Consolas','Courier New',monospace;font-weight:700;background:rgba(99,102,241,0.14);border:1px solid rgba(99,102,241,0.28);padding:4px 10px;border-radius:999px;white-space:nowrap;flex-shrink:0}
+.player-controls-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;min-width:0}
+.player-controls-left{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.player-controls-right{display:flex;align-items:center;gap:8px;margin-left:auto;min-width:0}
+.btn-play{appearance:none;-webkit-appearance:none;background:linear-gradient(135deg,#6366F1,#4F46E5);color:#fff;border:1px solid rgba(165,180,252,0.35);border-radius:999px;min-height:44px;min-width:44px;padding:0 18px;font-size:13px;font-weight:700;font-family:inherit;display:inline-flex;align-items:center;justify-content:center;gap:7px;cursor:pointer;box-shadow:0 6px 18px rgba(99,102,241,0.42);transition:transform .16s ease,filter .16s ease,box-shadow .16s ease;white-space:nowrap;touch-action:manipulation}
+.btn-play i{font-size:17px;line-height:1}
+.btn-play:hover{filter:brightness(1.12);transform:translateY(-1px);box-shadow:0 8px 22px rgba(99,102,241,0.55)}
+.btn-play:active{transform:scale(0.97)}
+.btn-play:focus-visible,.lib-player-icon-btn:focus-visible{outline:2px solid #A5B4FC;outline-offset:2px}
+.lib-player-icon-btn{appearance:none;-webkit-appearance:none;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);color:#CBD5E1;min-width:44px;min-height:44px;padding:0 12px;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:12.5px;font-weight:600;font-family:inherit;cursor:pointer;transition:all .16s ease;white-space:nowrap;touch-action:manipulation}
+.lib-player-icon-btn i{font-size:18px;line-height:1}
+.lib-player-icon-btn:hover{background:rgba(99,102,241,0.22);border-color:rgba(129,140,248,0.45);color:#fff}
+.lib-player-icon-btn.icon-only{padding:0;width:44px;border-radius:50%}
+.lib-player-volume-wrap{display:inline-flex;align-items:center;gap:8px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);border-radius:999px;padding:0 12px 0 4px;min-height:44px}
+.lib-player-volume-wrap input[type="range"]{width:clamp(74px,11vw,120px);height:6px;border-radius:99px;accent-color:#818CF8;cursor:pointer;background:rgba(255,255,255,0.18)}
 .player audio{width:100%;height:34px}
+
+/* Visualizador unificado de forma de onda real + barra de progreso alternativa */
+.rodrix-wf-shell{position:relative;width:100%;height:clamp(54px,6.2vw,68px);border-radius:10px;overflow:hidden;background:linear-gradient(180deg,rgba(10,12,24,0.82),rgba(7,8,16,0.95));border:1px solid rgba(129,140,248,0.22);cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none;box-sizing:border-box}
+.rodrix-wf-shell:focus-visible{outline:2px solid #818CF8;outline-offset:2px}
+.rodrix-wf-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
+.rodrix-wf-idle{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:8px;padding:0 12px;color:rgba(165,180,252,0.58);font-size:11.5px;font-weight:500;pointer-events:none;text-align:center}
+.rodrix-wf-idle::before{content:'';position:absolute;left:12px;right:12px;top:50%;height:1px;background:rgba(129,140,248,0.18);z-index:0}
+.rodrix-wf-idle span{position:relative;z-index:1;background:rgba(10,12,24,0.9);padding:2px 10px;border-radius:999px}
+.rodrix-wf-fallback{position:absolute;inset:0;display:none;flex-direction:column;justify-content:center;gap:6px;padding:0 14px;pointer-events:none}
+.rodrix-wf-shell[data-wf-mode="fallback"] .rodrix-wf-fallback,
+.rodrix-wf-shell[data-wf-mode="loading"] .rodrix-wf-fallback{display:flex}
+.rodrix-wf-shell[data-wf-mode="ready"] .rodrix-wf-idle,
+.rodrix-wf-shell[data-wf-mode="fallback"] .rodrix-wf-idle,
+.rodrix-wf-shell[data-wf-mode="loading"] .rodrix-wf-idle{display:none}
+.rodrix-wf-shell[data-wf-mode="fallback"] .rodrix-wf-canvas,
+.rodrix-wf-shell[data-wf-mode="idle"] .rodrix-wf-canvas{opacity:0}
+.rodrix-wf-fb-meta{display:flex;align-items:center;justify-content:space-between;font-size:10px;font-weight:600;color:rgba(199,210,254,0.75);letter-spacing:0.03em}
+.rodrix-wf-fb-track{position:relative;width:100%;height:8px;border-radius:999px;background:rgba(255,255,255,0.12);overflow:visible}
+.rodrix-wf-fb-buffered{position:absolute;top:0;left:0;height:100%;width:0%;border-radius:999px;background:rgba(165,180,252,0.24)}
+.rodrix-wf-fb-fill{position:absolute;top:0;left:0;height:100%;width:0%;border-radius:999px;background:linear-gradient(90deg,#6366F1,#818CF8,#38BDF8);box-shadow:0 0 10px rgba(99,102,241,0.55)}
+.rodrix-wf-fb-handle{position:absolute;top:50%;left:0%;width:14px;height:14px;border-radius:50%;background:#fff;transform:translate(-50%,-50%);box-shadow:0 0 10px rgba(99,102,241,0.9)}
+.rodrix-wf-hover-tip{position:absolute;top:4px;transform:translateX(-50%);background:rgba(15,17,30,0.94);border:1px solid rgba(129,140,248,0.45);color:#E0E7FF;font-family:'Consolas','Courier New',monospace;font-size:10px;font-weight:700;padding:2px 6px;border-radius:5px;pointer-events:none;opacity:0;transition:opacity .12s ease;white-space:nowrap;z-index:3}
+.rodrix-wf-shell.is-hovering .rodrix-wf-hover-tip{opacity:1}
+
+@supports (container-type: inline-size){
+  .player{container-type:inline-size;container-name:libplayer}
+  @container libplayer (max-width: 460px){
+    .lib-player-expand-label{display:none}
+    .lib-player-expand-btn{padding:0;width:44px}
+    .player-controls-row{gap:8px}
+    .lib-player-volume-wrap input[type="range"]{width:74px}
+  }
+  @container libplayer (max-width: 340px){
+    .player-controls-right{width:100%;justify-content:space-between;margin-left:0}
+    .lib-player-volume-wrap{flex:1}
+    .lib-player-volume-wrap input[type="range"]{flex:1;width:auto}
+  }
+}
+@media (max-width: 460px){
+  .lib-player-expand-label{display:none}
+  .lib-player-expand-btn{padding:0;width:44px}
+}
+@media (max-width: 360px){
+  .player{padding:12px}
+  .btn-play{padding:0 14px;font-size:12.5px}
+  .player-controls-right{width:100%;justify-content:space-between;margin-left:0}
+  .lib-player-volume-wrap{flex:1}
+  .lib-player-volume-wrap input[type="range"]{flex:1;width:auto;min-width:60px}
+}
 
 .lib-bulk-bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px;padding:14px 20px;margin-bottom:20px;background:linear-gradient(135deg,rgba(28,28,44,0.85),rgba(18,18,28,0.95));border:1px solid rgba(255,255,255,0.09);border-radius:14px;box-shadow:0 8px 30px rgba(0,0,0,0.3);backdrop-filter:blur(12px)}
 @media (max-width:640px){
@@ -753,39 +821,50 @@ details.adv[open] summary{border-bottom:1px solid var(--border)}
   background: rgba(248, 113, 113, 0.12) !important;
 }
 
-/* Vista expandida (Full Screen / Bottom Sheet Modal) */
+/* Vista expandida universal adaptable (PC / 2K / Ultrawide / 4K / Tablet / Móvil / APK) */
 .global-player-expanded-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.82);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  width: 100%;
+  height: 100vh;
+  height: var(--app-dvh, 100dvh);
+  height: 100dvh;
+  background: rgba(5, 6, 13, 0.86);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
   z-index: 10500;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 16px;
-  animation: gplayerFadeIn 0.25s ease forwards;
+  padding: max(12px, env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) max(12px, env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px));
+  box-sizing: border-box;
+  overflow: hidden;
+  animation: gplayerFadeIn 0.22s ease forwards;
 }
 @keyframes gplayerFadeIn { from { opacity: 0; } to { opacity: 1; } }
 
 .global-player-expanded-card {
-  background: linear-gradient(180deg, #181828, #0E0E18);
-  border: 1px solid rgba(99, 102, 241, 0.35);
-  border-radius: 20px;
-  max-width: 480px;
-  width: 100%;
-  max-height: 92vh;
-  overflow-y: auto;
-  padding: 24px 22px;
+  background: linear-gradient(165deg, #17182B 0%, #0E0F1D 55%, #090A14 100%);
+  border: 1px solid rgba(99, 102, 241, 0.34);
+  border-radius: 22px;
+  width: min(1140px, calc(100vw - 32px));
+  max-width: 1160px;
+  height: min(840px, calc(100vh - 32px));
+  height: min(840px, calc(var(--app-dvh, 100dvh) - 32px));
+  height: min(840px, calc(100dvh - 32px));
+  max-height: calc(100vh - 24px);
+  max-height: calc(100dvh - 24px);
+  overflow: hidden;
+  padding: clamp(14px, 2vw, 24px) clamp(14px, 2.2vw, 28px);
   display: flex;
   flex-direction: column;
-  gap: 18px;
-  box-shadow: 0 25px 60px rgba(0, 0, 0, 0.85);
-  animation: gplayerExpScale 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  gap: clamp(12px, 1.6vh, 18px);
+  box-sizing: border-box;
+  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  animation: gplayerExpScale 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 @keyframes gplayerExpScale {
-  from { transform: scale(0.94) translateY(15px); opacity: 0; }
+  from { transform: scale(0.96) translateY(12px); opacity: 0; }
   to { transform: scale(1) translateY(0); opacity: 1; }
 }
 
@@ -793,58 +872,97 @@ details.adv[open] summary{border-bottom:1px solid var(--border)}
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
+  flex-shrink: 0;
 }
 .gplayer-exp-btn-close {
   background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  color: var(--muted);
-  width: 36px;
-  height: 36px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #CBD5E1;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
   border-radius: 50%;
   display: grid;
   place-items: center;
   font-size: 20px;
   cursor: pointer;
   transition: all 0.15s;
+  flex-shrink: 0;
+  touch-action: manipulation;
 }
 .gplayer-exp-btn-close:hover {
   color: #fff;
-  background: rgba(255, 255, 255, 0.14);
+  background: rgba(99, 102, 241, 0.22);
+  border-color: rgba(129, 140, 248, 0.45);
 }
 .gplayer-exp-header-title {
   display: flex;
   flex-direction: column;
   align-items: center;
   text-align: center;
+  min-width: 0;
+  flex: 1;
 }
 .gplayer-exp-header-sub {
   font-size: 10px;
   font-weight: 700;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.14em;
   color: #818CF8;
+  text-transform: uppercase;
 }
 .gplayer-exp-header-app {
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 700;
   color: #fff;
 }
 
+/* Rejilla universal de 3 zonas: hero (portada+título), lyrics (letra), dock (onda+controles) */
+.gplayer-exp-body {
+  display: grid;
+  grid-template-columns: minmax(320px, 420px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "hero lyrics"
+    "dock lyrics";
+  gap: clamp(14px, 2vw, 28px);
+  row-gap: clamp(12px, 1.6vh, 18px);
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.gplayer-exp-hero {
+  grid-area: hero;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(10px, 1.6vh, 16px);
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
 .gplayer-exp-art-wrap {
   display: flex;
   justify-content: center;
-  padding: 10px 0;
+  align-items: center;
+  flex-shrink: 0;
 }
 .gplayer-exp-artwork {
-  width: 200px;
-  height: 200px;
+  width: clamp(148px, 22vh, 236px);
+  height: clamp(148px, 22vh, 236px);
   border-radius: 18px;
   background: linear-gradient(135deg, #3730A3, #6D28D9);
   display: grid;
   place-items: center;
   overflow: hidden;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(165, 180, 252, 0.16);
   border: 1px solid rgba(255, 255, 255, 0.15);
   position: relative;
+  flex-shrink: 0;
 }
 .gplayer-exp-artwork img {
   position: absolute;
@@ -854,91 +972,259 @@ details.adv[open] summary{border-bottom:1px solid var(--border)}
   object-fit: cover;
 }
 .gplayer-exp-artwork i {
-  font-size: 64px;
+  font-size: clamp(36px, 6vh, 64px);
   color: #C7D2FE;
 }
 
 .gplayer-exp-meta {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  align-items: center;
+  gap: 5px;
   text-align: center;
+  min-width: 0;
+  width: 100%;
 }
 .gplayer-exp-title {
-  font-size: 18px;
+  font-size: clamp(17px, 1.8vw, 22px);
   font-weight: 800;
   color: #fff;
   margin: 0;
-  line-height: 1.3;
+  line-height: 1.26;
+  max-width: 100%;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
 }
 .gplayer-exp-details {
-  font-size: 12.5px;
-  color: var(--muted);
+  font-size: clamp(11.5px, 1.1vw, 13px);
+  color: #94A3B8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
 }
 .gplayer-exp-tags {
   display: flex;
   justify-content: center;
+  flex-wrap: wrap;
   gap: 6px;
-  margin-top: 4px;
+  margin-top: 2px;
 }
 
-.gplayer-exp-waveform-wrap {
+/* Panel dedicado a la letra de la canción */
+.gplayer-exp-col-lyrics {
+  grid-area: lyrics;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  background: linear-gradient(180deg, rgba(16, 18, 34, 0.78), rgba(10, 11, 22, 0.92));
+  border: 1px solid rgba(129, 140, 248, 0.22);
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+.gplayer-exp-lyrics-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 18px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(18, 20, 38, 0.7);
+  flex-shrink: 0;
+}
+.gplayer-exp-lyrics-heading {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: clamp(12.5px, 1.15vw, 14px);
+  font-weight: 700;
+  color: #E0E7FF;
+  letter-spacing: 0.02em;
+}
+.gplayer-exp-lyrics-heading i {
+  color: #818CF8;
+  font-size: 16px;
+}
+.gplayer-exp-lyrics-badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #A5B4FC;
+  background: rgba(99, 102, 241, 0.16);
+  border: 1px solid rgba(99, 102, 241, 0.3);
+  padding: 3px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.gplayer-exp-lyrics-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: clamp(16px, 2.2vw, 26px) clamp(16px, 2.4vw, 28px);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(129, 140, 248, 0.45) transparent;
+}
+.gplayer-exp-lyrics-scroll::-webkit-scrollbar { width: 6px; }
+.gplayer-exp-lyrics-scroll::-webkit-scrollbar-track { background: transparent; }
+.gplayer-exp-lyrics-scroll::-webkit-scrollbar-thumb { background: rgba(129, 140, 248, 0.4); border-radius: 99px; }
+.gplayer-exp-lyrics-content {
+  max-width: 60ch;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.lyrics-section-block {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  background: rgba(0, 0, 0, 0.35);
-  padding: 12px 14px;
+}
+.lyrics-section-heading {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 6px;
+  font-size: clamp(11px, 1vw, 12px);
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: #A5B4FC;
+  background: rgba(99, 102, 241, 0.16);
+  border: 1px solid rgba(129, 140, 248, 0.32);
+  padding: 4px 11px;
+  border-radius: 999px;
+  margin-bottom: 2px;
+}
+.lyrics-stanza {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.lyrics-line {
+  font-size: clamp(14.5px, 1.25vw, 17px);
+  line-height: 1.72;
+  color: #F1F5F9;
+  font-weight: 450;
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.lyrics-line strong { color: #fff; font-weight: 700; }
+.lyrics-line em { color: #CBD5E1; font-style: italic; }
+.lyrics-state-box {
+  min-height: 140px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 10px;
+  padding: 24px 16px;
+  color: #94A3B8;
+}
+.lyrics-state-box i {
+  font-size: 38px;
+  color: #818CF8;
+  opacity: 0.85;
+}
+.lyrics-state-title {
+  font-size: clamp(15px, 1.4vw, 17px);
+  font-weight: 700;
+  color: #E2E8F0;
+}
+.lyrics-state-sub {
+  font-size: 12.5px;
+  color: #94A3B8;
+  max-width: 34ch;
+  line-height: 1.5;
+}
+
+/* Dock inferior / izquierdo de forma de onda y controles */
+.gplayer-exp-dock {
+  grid-area: dock;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(8px, 1.2vh, 14px);
+  flex-shrink: 0;
+  min-width: 0;
+}
+.gplayer-exp-waveform-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: rgba(0, 0, 0, 0.32);
+  padding: 10px 12px;
   border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+.gplayer-exp-waveform-wrap .rodrix-wf-shell {
+  height: clamp(44px, 5.2vw, 58px);
 }
 .gplayer-exp-times {
   display: flex;
   justify-content: space-between;
   font-size: 11px;
   font-family: 'Consolas', monospace;
-  color: var(--muted);
+  color: #CBD5E1;
 }
 
 .gplayer-exp-controls {
   display: flex;
   align-items: center;
   justify-content: space-around;
-  padding: 6px 0;
+  gap: 6px;
+  padding: 2px 0;
 }
 .gplayer-exp-ctrl-btn {
-  background: transparent;
-  border: none;
-  color: var(--muted);
-  width: 48px;
-  height: 48px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  color: #CBD5E1;
+  width: 46px;
+  height: 46px;
+  min-width: 44px;
+  min-height: 44px;
   border-radius: 50%;
   display: grid;
   place-items: center;
-  font-size: 22px;
+  font-size: 21px;
   cursor: pointer;
   transition: all 0.15s;
+  touch-action: manipulation;
 }
 .gplayer-exp-ctrl-btn:hover:not(:disabled) {
   color: #fff;
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(99, 102, 241, 0.22);
+  border-color: rgba(129, 140, 248, 0.4);
 }
 .gplayer-exp-ctrl-btn:disabled {
   opacity: 0.3;
   cursor: not-allowed;
 }
 .gplayer-exp-ctrl-play {
-  width: 60px;
-  height: 60px;
+  width: 58px;
+  height: 58px;
+  min-width: 52px;
+  min-height: 52px;
   border-radius: 50%;
   background: linear-gradient(135deg, #6366F1, #4F46E5);
-  border: none;
+  border: 1px solid rgba(165, 180, 252, 0.4);
   color: #fff;
   display: grid;
   place-items: center;
-  font-size: 28px;
+  font-size: 26px;
   cursor: pointer;
   box-shadow: 0 8px 24px rgba(99, 102, 241, 0.5);
   transition: all 0.18s;
+  touch-action: manipulation;
 }
 .gplayer-exp-ctrl-play:hover {
   filter: brightness(1.15);
@@ -947,8 +1233,162 @@ details.adv[open] summary{border-bottom:1px solid var(--border)}
 .gplayer-exp-volume-section {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 0 10px;
+  gap: 10px;
+  padding: 0 6px;
+}
+.gplayer-exp-volume-section input[type="range"] {
+  flex: 1;
+  accent-color: #818CF8;
+  cursor: pointer;
+  min-width: 0;
+}
+
+/* Tablet Portrait (600px - 899px): distribución vertical equilibrada */
+@media (max-width: 899px) and (min-height: 501px) {
+  .global-player-expanded-card {
+    width: min(700px, calc(100vw - 24px));
+    height: min(920px, calc(100vh - 24px));
+    height: min(920px, calc(var(--app-dvh, 100dvh) - 24px));
+    height: min(920px, calc(100dvh - 24px));
+  }
+  .gplayer-exp-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "hero"
+      "lyrics"
+      "dock";
+    gap: 12px;
+  }
+  .gplayer-exp-hero {
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 14px;
+    padding: 2px 4px;
+  }
+  .gplayer-exp-artwork {
+    width: clamp(64px, 12vw, 92px);
+    height: clamp(64px, 12vw, 92px);
+    border-radius: 14px;
+  }
+  .gplayer-exp-artwork i { font-size: 32px; }
+  .gplayer-exp-meta {
+    align-items: flex-start;
+    text-align: left;
+    flex: 1;
+  }
+  .gplayer-exp-tags { justify-content: flex-start; }
+  .gplayer-exp-lyrics-content { margin: 0; max-width: 100%; }
+}
+
+/* Móviles Portrait (<= 599px): hoja a pantalla completa con controles fijados abajo */
+@media (max-width: 599px) and (min-height: 501px) {
+  .global-player-expanded-backdrop {
+    padding: 0;
+  }
+  .global-player-expanded-card {
+    width: 100%;
+    max-width: 100%;
+    height: 100vh;
+    height: var(--app-dvh, 100dvh);
+    height: 100dvh;
+    max-height: none;
+    border-radius: 0;
+    border: none;
+    padding: max(10px, env(safe-area-inset-top, 0px)) max(14px, env(safe-area-inset-right, 0px)) max(12px, env(safe-area-inset-bottom, 0px)) max(14px, env(safe-area-inset-left, 0px));
+    gap: 10px;
+  }
+  .gplayer-exp-artwork {
+    width: clamp(50px, 14vw, 68px);
+    height: clamp(50px, 14vw, 68px);
+    border-radius: 12px;
+  }
+  .gplayer-exp-artwork i { font-size: 26px; }
+  .gplayer-exp-title { font-size: clamp(15px, 4.3vw, 18px); }
+  .gplayer-exp-lyrics-head { padding: 10px 14px; }
+  .gplayer-exp-lyrics-scroll { padding: 14px 14px; }
+  .lyrics-line { font-size: clamp(14px, 3.8vw, 16px); line-height: 1.68; }
+  .gplayer-exp-waveform-wrap { padding: 8px 10px; }
+  .gplayer-exp-waveform-wrap .rodrix-wf-shell { height: 44px; }
+  .gplayer-exp-ctrl-btn { width: 44px; height: 44px; font-size: 20px; }
+  .gplayer-exp-ctrl-play { width: 52px; height: 52px; font-size: 24px; }
+}
+
+/* Teléfonos muy pequeños (320px - 359px, ej. iPhone SE 320x568) */
+@media (max-width: 359px) and (min-height: 501px) {
+  .global-player-expanded-card {
+    padding: max(8px, env(safe-area-inset-top, 0px)) 10px max(10px, env(safe-area-inset-bottom, 0px)) 10px;
+    gap: 8px;
+  }
+  .gplayer-exp-artwork { width: 46px; height: 46px; border-radius: 10px; }
+  .gplayer-exp-title { font-size: 14.5px; }
+  .gplayer-exp-waveform-wrap { padding: 6px 8px; gap: 4px; }
+  .gplayer-exp-waveform-wrap .rodrix-wf-shell { height: 40px; }
+  .gplayer-exp-controls { gap: 2px; }
+  .gplayer-exp-ctrl-play { width: 48px; height: 48px; min-width: 48px; min-height: 48px; font-size: 22px; }
+  .gplayer-exp-volume-section { padding: 0 2px; gap: 6px; }
+}
+
+/* Celular horizontal / pantallas de altura reducida (<= 500px, ej. 844x390) */
+@media (max-height: 500px) {
+  .global-player-expanded-backdrop { padding: 0; }
+  .global-player-expanded-card {
+    width: 100%;
+    max-width: 100%;
+    height: 100vh;
+    height: var(--app-dvh, 100dvh);
+    height: 100dvh;
+    max-height: none;
+    border-radius: 0;
+    border: none;
+    padding: max(6px, env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) max(8px, env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px));
+    gap: 8px;
+  }
+  .gplayer-exp-btn-close { width: 44px; height: 44px; min-width: 44px; min-height: 44px; font-size: 18px; }
+  .gplayer-exp-header-sub { display: none; }
+  .gplayer-exp-body {
+    grid-template-columns: minmax(250px, 44%) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas:
+      "hero lyrics"
+      "dock lyrics";
+    gap: 12px;
+    row-gap: 8px;
+  }
+  .gplayer-exp-hero {
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 10px;
+  }
+  .gplayer-exp-artwork { width: 48px; height: 48px; border-radius: 10px; }
+  .gplayer-exp-artwork i { font-size: 22px; }
+  .gplayer-exp-meta { align-items: flex-start; text-align: left; gap: 2px; }
+  .gplayer-exp-title { font-size: 14px; -webkit-line-clamp: 1; }
+  .gplayer-exp-tags { display: none; }
+  .gplayer-exp-dock { justify-content: flex-end; gap: 6px; }
+  .gplayer-exp-waveform-wrap { padding: 6px 8px; gap: 4px; }
+  .gplayer-exp-waveform-wrap .rodrix-wf-shell { height: 38px; }
+  .gplayer-exp-ctrl-btn { width: 44px; height: 44px; min-width: 44px; min-height: 44px; font-size: 18px; }
+  .gplayer-exp-ctrl-play { width: 48px; height: 48px; min-width: 48px; min-height: 48px; font-size: 21px; }
+  .gplayer-exp-volume-section { gap: 6px; padding: 0 2px; }
+  .gplayer-exp-lyrics-head { padding: 8px 12px; }
+  .gplayer-exp-lyrics-scroll { padding: 10px 12px; }
+  .lyrics-line { font-size: 13.5px; line-height: 1.55; }
+}
+
+/* Monitores Ultrawide y 4K (>= 2200px): mantener medida cómoda de lectura y proporciones de estudio */
+@media (min-width: 2200px) and (min-height: 800px) {
+  .global-player-expanded-card {
+    width: min(1240px, 60vw);
+    max-width: 1280px;
+    height: min(880px, 76dvh);
+  }
+  .gplayer-exp-body {
+    grid-template-columns: 440px minmax(0, 1fr);
+    gap: 36px;
+  }
 }
 
 /* ==========================================================================
@@ -2758,6 +3198,9 @@ html, body {
   }
   .gplayer-title {
     font-size: 12.5px !important;
+  }
+  .gplayer-badge-tag {
+    display: none !important;
   }
   .gplayer-subtext {
     font-size: 10.5px !important;
@@ -4761,23 +5204,51 @@ html, body {
           </div>
         </div>
 
-        <!-- Reproductor de onda destacado -->
-        <div class="player form-card" id="player" style="display:flex;padding:18px 22px;margin-bottom:18px">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
-            <div>
-              <div class="pt" id="playerTitle" style="font-size:14px;font-weight:700">Selecciona una pista para reproducir</div>
-              <div id="playerSubtitle" style="font-size:11px;color:var(--muted)">Rodrix Master Audio Player</div>
+        <!-- Reproductor de onda destacado (Rodrix Master Audio Player) -->
+        <div class="player form-card show" id="player" role="region" aria-label="Reproductor de Biblioteca">
+          <div class="player-head">
+            <div class="player-title-group">
+              <div class="pt" id="playerTitle">Selecciona una pista para reproducir</div>
+              <div class="player-sub" id="playerSubtitle">Rodrix Master Audio Player</div>
             </div>
-            <div id="playerTimer" style="font-size:12px;color:var(--muted);font-family:monospace;font-weight:600">0:00 / 0:00</div>
+            <div class="player-timer-pill" id="playerTimer">0:00 / 0:00</div>
           </div>
-          <div id="waveform" style="width:100%;height:54px;border-radius:8px;overflow:hidden;background:rgba(0,0,0,0.35);cursor:pointer;margin:6px 0 10px"></div>
-          <div style="display:flex;gap:12px;align-items:center">
-            <button type="button" class="btn-play" id="wsPlayPauseBtn" style="padding:6px 16px;font-size:12px">
-              <i class="ph ph-play" id="wsPlayIcon"></i> <span id="wsPlayText">Play</span>
-            </button>
-            <div style="flex:1"></div>
-            <i class="ph ph-speaker-high" style="color:var(--muted);font-size:16px"></i>
-            <input type="range" id="wsVolume" min="0" max="1" step="0.05" value="0.9" style="width:90px;height:4px">
+
+          <div id="waveform" class="rodrix-wf-shell" data-wf-mode="idle" role="slider" aria-label="Forma de onda y progreso de reproducción" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">
+            <canvas class="rodrix-wf-canvas" aria-hidden="true"></canvas>
+            <div class="rodrix-wf-idle"><span>Selecciona una pista para visualizar el audio</span></div>
+            <div class="rodrix-wf-fallback" aria-hidden="true">
+              <div class="rodrix-wf-fb-meta">
+                <span class="rodrix-wf-fb-label">Barra de progreso</span>
+                <span class="rodrix-wf-fb-pct">0%</span>
+              </div>
+              <div class="rodrix-wf-fb-track">
+                <div class="rodrix-wf-fb-buffered"></div>
+                <div class="rodrix-wf-fb-fill"></div>
+                <div class="rodrix-wf-fb-handle"></div>
+              </div>
+            </div>
+            <div class="rodrix-wf-hover-tip" aria-hidden="true">0:00</div>
+          </div>
+
+          <div class="player-controls-row">
+            <div class="player-controls-left">
+              <button type="button" class="btn-play" id="wsPlayPauseBtn" aria-label="Reproducir o pausar">
+                <i class="ph ph-play" id="wsPlayIcon"></i> <span id="wsPlayText">Play</span>
+              </button>
+              <button type="button" class="lib-player-icon-btn lib-player-expand-btn" id="wsExpandBtn" title="Expandir reproductor y ver letra de la canción" aria-label="Expandir reproductor">
+                <i class="ph ph-arrows-out-simple"></i>
+                <span class="lib-player-expand-label">Letra y Expandir</span>
+              </button>
+            </div>
+            <div class="player-controls-right">
+              <div class="lib-player-volume-wrap">
+                <button type="button" class="lib-player-icon-btn icon-only" id="wsMuteBtn" title="Silenciar / Activar volumen" aria-label="Silenciar o activar sonido" style="background:transparent;border:none">
+                  <i class="ph ph-speaker-high" id="wsVolumeIcon"></i>
+                </button>
+                <input type="range" id="wsVolume" min="0" max="1" step="0.05" value="0.9" aria-label="Volumen del reproductor">
+              </div>
+            </div>
           </div>
           <audio id="audio" style="display:none"></audio>
         </div>
@@ -4943,72 +5414,104 @@ html, body {
   </div>
 </div>
 
-<!-- VISTA EXPANDIDA DEL REPRODUCTOR (HOJA INFERIOR / MODAL ESTUDIO) -->
-<div class="global-player-expanded-backdrop" id="globalPlayerExpanded" style="display:none">
-  <div class="global-player-expanded-card">
+<!-- VISTA EXPANDIDA DEL REPRODUCTOR (ADAPTABLE PC / TABLET / MÓVIL / APK) -->
+<div class="global-player-expanded-backdrop" id="globalPlayerExpanded" role="dialog" aria-modal="true" aria-label="Reproductor expandido y letra de la canción" style="display:none">
+  <div class="global-player-expanded-card" id="globalPlayerExpandedCard">
     <div class="gplayer-exp-header">
-      <button type="button" class="gplayer-exp-btn-close" id="gplayerExpCollapseBtn" title="Minimizar">
+      <button type="button" class="gplayer-exp-btn-close" id="gplayerExpCollapseBtn" title="Minimizar" aria-label="Minimizar reproductor">
         <i class="ph ph-caret-down"></i>
       </button>
       <div class="gplayer-exp-header-title">
         <span class="gplayer-exp-header-sub">REPRODUCIENDO AHORA</span>
         <span class="gplayer-exp-header-app">Rodrix Master Pro</span>
       </div>
-      <button type="button" class="gplayer-exp-btn-close" id="gplayerExpCloseBtn" title="Cerrar reproducción">
+      <button type="button" class="gplayer-exp-btn-close" id="gplayerExpCloseBtn" title="Cerrar reproducción" aria-label="Cerrar reproductor">
         <i class="ph ph-x"></i>
       </button>
     </div>
 
-    <!-- Portada de alta definición -->
-    <div class="gplayer-exp-art-wrap">
-      <div class="gplayer-exp-artwork" id="gplayerExpArtwork">
-        <i class="ph ph-music-notes" id="gplayerExpDefaultArt"></i>
-        <img id="gplayerExpArtImg" src="" alt="" style="display:none">
+    <div class="gplayer-exp-body">
+      <!-- ZONA HERO: Portada, título y metadatos limpios -->
+      <div class="gplayer-exp-hero">
+        <div class="gplayer-exp-art-wrap">
+          <div class="gplayer-exp-artwork" id="gplayerExpArtwork">
+            <i class="ph ph-music-notes" id="gplayerExpDefaultArt"></i>
+            <img id="gplayerExpArtImg" src="" alt="" style="display:none">
+          </div>
+        </div>
+
+        <div class="gplayer-exp-meta">
+          <h2 class="gplayer-exp-title" id="gplayerExpTitle">Selecciona una pista</h2>
+          <div class="gplayer-exp-details" id="gplayerExpDetails">Rodrix Master Pro</div>
+          <div class="gplayer-exp-tags" id="gplayerExpTags">
+            <span class="badge" style="background:rgba(99,102,241,0.2);color:#C7D2FE">Master Studio Pro</span>
+          </div>
+        </div>
       </div>
-    </div>
 
-    <!-- Información detallada de la pista -->
-    <div class="gplayer-exp-meta">
-      <h2 class="gplayer-exp-title" id="gplayerExpTitle">Selecciona una pista</h2>
-      <div class="gplayer-exp-details" id="gplayerExpDetails">Rodrix Music Creator</div>
-      <div class="gplayer-exp-tags" id="gplayerExpTags">
-        <span class="badge" style="background:rgba(99,102,241,0.2);color:#C7D2FE">Master Studio Pro</span>
+      <!-- ZONA LETRA: Sección dedicada exclusivamente a la letra original -->
+      <section class="gplayer-exp-col-lyrics" id="gplayerExpLyricsSection" aria-labelledby="gplayerExpLyricsTitle">
+        <div class="gplayer-exp-lyrics-head">
+          <h3 class="gplayer-exp-lyrics-heading" id="gplayerExpLyricsTitle">
+            <i class="ph ph-music-notes-simple"></i>
+            <span>Letra de la canción</span>
+          </h3>
+          <span class="gplayer-exp-lyrics-badge" id="gplayerExpLyricsBadge">Letra original</span>
+        </div>
+        <div class="gplayer-exp-lyrics-scroll" id="gplayerExpLyricsScroll">
+          <div class="gplayer-exp-lyrics-content" id="gplayerExpLyricsBody"></div>
+        </div>
+      </section>
+
+      <!-- ZONA CONTROLES: Forma de onda interactiva, transporte y volumen -->
+      <div class="gplayer-exp-dock">
+        <div class="gplayer-exp-waveform-wrap">
+          <div id="gplayerExpWaveform" class="rodrix-wf-shell" data-wf-mode="idle" role="slider" aria-label="Forma de onda y progreso" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">
+            <canvas class="rodrix-wf-canvas" aria-hidden="true"></canvas>
+            <div class="rodrix-wf-idle"><span>Forma de onda en tiempo real</span></div>
+            <div class="rodrix-wf-fallback" aria-hidden="true">
+              <div class="rodrix-wf-fb-meta">
+                <span class="rodrix-wf-fb-label">Barra de progreso</span>
+                <span class="rodrix-wf-fb-pct">0%</span>
+              </div>
+              <div class="rodrix-wf-fb-track">
+                <div class="rodrix-wf-fb-buffered"></div>
+                <div class="rodrix-wf-fb-fill"></div>
+                <div class="rodrix-wf-fb-handle"></div>
+              </div>
+            </div>
+            <div class="rodrix-wf-hover-tip" aria-hidden="true">0:00</div>
+          </div>
+          <div class="gplayer-exp-times">
+            <span id="gplayerExpTimeCur">0:00</span>
+            <span id="gplayerExpTimeDur">0:00</span>
+          </div>
+        </div>
+
+        <div class="gplayer-exp-controls">
+          <button type="button" class="gplayer-exp-ctrl-btn" id="gplayerExpRepeatBtn" title="Repetir" aria-label="Cambiar modo de repetición">
+            <i class="ph ph-repeat" id="gplayerExpRepeatIcon"></i>
+          </button>
+          <button type="button" class="gplayer-exp-ctrl-btn" id="gplayerExpPrevBtn" title="Pista anterior" aria-label="Pista anterior" disabled>
+            <i class="ph ph-skip-back"></i>
+          </button>
+          <button type="button" class="gplayer-exp-ctrl-play" id="gplayerExpPlayBtn" title="Reproducir / Pausar" aria-label="Reproducir o pausar">
+            <i class="ph ph-play" id="gplayerExpPlayIcon"></i>
+          </button>
+          <button type="button" class="gplayer-exp-ctrl-btn" id="gplayerExpNextBtn" title="Siguiente pista" aria-label="Siguiente pista" disabled>
+            <i class="ph ph-skip-forward"></i>
+          </button>
+          <button type="button" class="gplayer-exp-ctrl-btn" id="gplayerExpShareBtn" title="Compartir MP3" aria-label="Compartir canción">
+            <i class="ph ph-whatsapp-logo" style="color:#25D366"></i>
+          </button>
+        </div>
+
+        <div class="gplayer-exp-volume-section">
+          <i class="ph ph-speaker-low" style="color:var(--muted)"></i>
+          <input type="range" id="gplayerExpVolume" min="0" max="1" step="0.05" value="0.9" aria-label="Volumen">
+          <i class="ph ph-speaker-high" style="color:var(--muted)"></i>
+        </div>
       </div>
-    </div>
-
-    <!-- Línea de tiempo de la vista expandida -->
-    <div class="gplayer-exp-waveform-wrap">
-      <div id="gplayerExpWaveform" style="width:100%;height:46px;background:rgba(0,0,0,0.3);border-radius:8px;overflow:hidden;cursor:pointer"></div>
-      <div class="gplayer-exp-times">
-        <span id="gplayerExpTimeCur">0:00</span>
-        <span id="gplayerExpTimeDur">0:00</span>
-      </div>
-    </div>
-
-    <!-- Controles táctiles expandidos (grandes botones 48dp+) -->
-    <div class="gplayer-exp-controls">
-      <button type="button" class="gplayer-exp-ctrl-btn" id="gplayerExpRepeatBtn" title="Repetir">
-        <i class="ph ph-repeat" id="gplayerExpRepeatIcon"></i>
-      </button>
-      <button type="button" class="gplayer-exp-ctrl-btn" id="gplayerExpPrevBtn" title="Pista anterior" disabled>
-        <i class="ph ph-skip-back"></i>
-      </button>
-      <button type="button" class="gplayer-exp-ctrl-play" id="gplayerExpPlayBtn" title="Reproducir / Pausar">
-        <i class="ph ph-play" id="gplayerExpPlayIcon"></i>
-      </button>
-      <button type="button" class="gplayer-exp-ctrl-btn" id="gplayerExpNextBtn" title="Siguiente pista" disabled>
-        <i class="ph ph-skip-forward"></i>
-      </button>
-      <button type="button" class="gplayer-exp-ctrl-btn" id="gplayerExpShareBtn" title="Compartir MP3">
-        <i class="ph ph-whatsapp-logo" style="color:#25D366"></i>
-      </button>
-    </div>
-
-    <!-- Barra de volumen expandida -->
-    <div class="gplayer-exp-volume-section">
-      <i class="ph ph-speaker-low" style="color:var(--muted)"></i>
-      <input type="range" id="gplayerExpVolume" min="0" max="1" step="0.05" value="0.9" style="flex:1">
-      <i class="ph ph-speaker-high" style="color:var(--muted)"></i>
     </div>
   </div>
 </div>
@@ -5709,7 +6212,10 @@ function showView(viewName) {
   const bnav = $('bnav-' + viewName);
   if (bnav) bnav.classList.add('active');
 
-  if (viewName === 'libreria') loadLibrary();
+  if (viewName === 'libreria') {
+    loadLibrary();
+    if (window.RodrixWaveformEngine) window.RodrixWaveformEngine.refreshLayout();
+  }
   if (viewName === 'usuarios') loadUsers();
 }
 
@@ -9725,7 +10231,7 @@ function renderLibrary(tracks){
         <div class="t-meta">
           <span><i class="ph ph-clock" style="font-size:11px;"></i> ${fmtDur(t.duration)}</span>
           <span class="tag">Master Pro</span>
-          ${/instrumental/i.test(t.title) ? '<span class="tag" style="background:rgba(16,185,129,0.18);color:#6EE7B7;border-color:rgba(16,185,129,0.3);">Instrumental</span>' : ''}
+          ${(t.is_instrumental === true || /instrumental/i.test(t.title)) ? '<span class="tag" style="background:rgba(16,185,129,0.18);color:#6EE7B7;border-color:rgba(16,185,129,0.3);">Instrumental</span>' : ''}
         </div>
         <div class="t-actions">
           <button class="btn-play-sm" data-act="play" style="${isThisPlaying ? 'background:linear-gradient(135deg,#4F46E5,#6366F1);color:#fff;' : ''}"><i class="ph ${isThisPlaying ? 'ph-pause' : 'ph-play'}"></i> ${isThisPlaying ? 'Pausar' : 'Escuchar'}</button>
@@ -10036,6 +10542,870 @@ async function downloadSelectedTracks(trackIds = null) {
 
 
 /* ==========================================================================
+   RODRIX MUSIC CREATOR 4.0 — FORMATEADOR SEGURO DE LETRAS (SOLO PRESENTACIÓN)
+   ========================================================================== */
+window.RodrixLyricsRenderer = (function() {
+  const INSTR_ONLY_RE = /^(?:\s*\[(?:instrumental|solo(?:\s+(?:de\s+)?[a-záéíóúñ\w\s-]+)?)\]\s*)+$/i;
+
+  function normCmp(str) {
+    return String(str || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  }
+
+  function stripOuterMarkdown(line) {
+    let s = String(line || '').trim();
+    s = s.replace(/^#{1,6}\s+/, '').trim();
+    for (let i = 0; i < 3; i++) {
+      const prev = s;
+      s = s.replace(/^\*\*([\s\S]+?)\*\*$/, '$1').trim();
+      s = s.replace(/^__([\s\S]+?)__$/, '$1').trim();
+      s = s.replace(/^\*([^*][\s\S]*?)\*$/, '$1').trim();
+      s = s.replace(/^_([^_][\s\S]*?)_$/, '$1').trim();
+      if (s === prev) break;
+    }
+    return s;
+  }
+
+  function translateLyricSectionTag(rawTag) {
+    const cleaned = stripOuterMarkdown(rawTag).replace(/^\[|\]$/g, '').trim();
+    if (!cleaned) return '';
+
+    const lower = cleaned.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
+
+    // Extraer posible prefijo "final" (ej. "Final Chorus") o sufijo numérico/romano/calificador
+    const isPrefixFinal = /^final\s+/.test(lower);
+    const bodyLower = isPrefixFinal ? lower.replace(/^final\s+/, '').trim() : lower;
+
+    // Detectar instrumento + solo (ej. "Guitar Solo", "Piano Solo 2", "Solo de guitarra")
+    const instSoloMatch = bodyLower.match(/^([a-z]+(?:\s+[a-z]+)?)\s+solo(?:\s+([0-9]+|[ivxlcdm]+))?$/i);
+    if (instSoloMatch && !/^(instrumental|vocal|voice)$/i.test(instSoloMatch[1])) {
+      const instMap = {
+        guitar: 'Guitarra', electric: 'Guitarra eléctrica', acoustic: 'Guitarra acústica',
+        piano: 'Piano', synth: 'Sintetizador', sax: 'Saxofón', saxophone: 'Saxofón',
+        violin: 'Violín', bass: 'Bajo', drum: 'Batería', drums: 'Batería', organ: 'Órgano',
+        trumpet: 'Trompeta', flute: 'Flauta', cello: 'Violonchelo'
+      };
+      const rawInst = instSoloMatch[1].toLowerCase();
+      const espInst = instMap[rawInst] || (rawInst.charAt(0).toUpperCase() + rawInst.slice(1));
+      const numPart = instSoloMatch[2] ? ` ${instSoloMatch[2].toUpperCase()}` : '';
+      return `Solo instrumental (${espInst})${numPart}`;
+    }
+
+    const patterns = [
+      { re: /^(?:fade\s*-?\s*out|fadeout|desvanecimiento(?:\s+final)?)(?:\s+(.*))?$/i, label: 'Desvanecimiento final' },
+      { re: /^(?:pre\s*-?\s*chorus|pre\s*-?\s*coro|pre\s*-?\s*estribillo)(?:\s+(.*))?$/i, label: 'Pre-coro' },
+      { re: /^(?:post\s*-?\s*chorus|post\s*-?\s*coro|post\s*-?\s*estribillo)(?:\s+(.*))?$/i, label: 'Post-coro' },
+      { re: /^(?:intro|introduction|introduccion)(?:\s+(.*))?$/i, label: 'Introducción' },
+      { re: /^(?:verse|verso)(?:\s+(.*))?$/i, label: 'Verso' },
+      { re: /^(?:estrofa)(?:\s+(.*))?$/i, label: 'Estrofa' },
+      { re: /^(?:chorus|coro|estribillo|refrain)(?:\s+(.*))?$/i, label: 'Coro' },
+      { re: /^(?:bridge|puente)(?:\s+(.*))?$/i, label: 'Puente' },
+      { re: /^(?:interlude|interludio)(?:\s+(.*))?$/i, label: 'Interludio' },
+      { re: /^(?:instrumental\s+solo|solo(?:\s+instrumental)?)(?:\s+(.*))?$/i, label: 'Solo instrumental' },
+      { re: /^(?:instrumental(?:\s+break)?)(?:\s+(.*))?$/i, label: 'Instrumental' },
+      { re: /^(?:outro|ending|end|coda|final)(?:\s+(.*))?$/i, label: 'Final' },
+      { re: /^(?:hook)(?:\s+(.*))?$/i, label: 'Estribillo' },
+      { re: /^(?:part|parte)(?:\s+(.*))?$/i, label: 'Parte' },
+      { re: /^(?:spoken|hablado|recitado)(?:\s+(.*))?$/i, label: 'Hablado' },
+      { re: /^(?:refran|tag|vamp|break|drop)(?:\s+(.*))?$/i, label: null }
+    ];
+
+    for (const p of patterns) {
+      const m = bodyLower.match(p.re);
+      if (m) {
+        const base = p.label || (cleaned.charAt(0).toUpperCase() + cleaned.slice(1));
+        const suffixRaw = (m[1] || '').trim();
+        let suffix = '';
+        if (suffixRaw) {
+          if (/^[0-9]+$/.test(suffixRaw)) {
+            suffix = ` ${suffixRaw}`;
+          } else if (/^[ivxlcdm]+$/i.test(suffixRaw) && suffixRaw.length <= 4) {
+            suffix = ` ${suffixRaw.toUpperCase()}`;
+          } else if (/^final$/i.test(suffixRaw)) {
+            suffix = base === 'Final' ? '' : ' final';
+          } else if (/^instrumental$/i.test(suffixRaw)) {
+            suffix = base === 'Instrumental' ? '' : ' instrumental';
+          } else {
+            // Preservar cualquier calificador original en castellano sin traducir palabras arbitrarias
+            const origTail = cleaned.slice(cleaned.length - suffixRaw.length).trim();
+            suffix = origTail ? ` ${origTail}` : ` ${suffixRaw}`;
+          }
+        }
+        if (isPrefixFinal && !/final/i.test(base + suffix)) {
+          suffix = `${suffix} final`;
+        }
+        return `${base}${suffix}`.trim();
+      }
+    }
+
+    return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+  }
+
+  function extractStandaloneSectionTag(line) {
+    const stripped = stripOuterMarkdown(line);
+    const m = stripped.match(/^\[([^\[\]]{1,80})\]\s*:?\s*$/);
+    if (!m) return null;
+    return translateLyricSectionTag(m[1]);
+  }
+
+  function parseLyricsIntoBlocks(rawLyrics) {
+    const normalized = String(rawLyrics || '').replace(/\r\n?/g, '\n');
+    const rawLines = normalized.split('\n');
+    const blocks = [];
+    let currentBlock = null;
+    let currentStanza = [];
+
+    function flushStanza() {
+      if (currentStanza.length > 0) {
+        if (!currentBlock) {
+          currentBlock = { heading: null, stanzas: [] };
+          blocks.push(currentBlock);
+        }
+        currentBlock.stanzas.push(currentStanza);
+        currentStanza = [];
+      }
+    }
+
+    for (let i = 0; i < rawLines.length; i++) {
+      const line = rawLines[i];
+      const trimmed = line.trim();
+
+      if (!trimmed) {
+        flushStanza();
+        continue;
+      }
+
+      // Etiqueta estructural en línea propia (ej. [Verse 1], **[Chorus 2]**, [Fade Out])
+      const standaloneHeading = extractStandaloneSectionTag(trimmed);
+      if (standaloneHeading) {
+        flushStanza();
+        currentBlock = { heading: standaloneHeading, stanzas: [] };
+        blocks.push(currentBlock);
+        continue;
+      }
+
+      // Etiqueta estructural al inicio seguida de texto en la misma línea (ej. **[Verse 1]** Andad en el Espíritu)
+      const inlineMatch = trimmed.match(/^(?:\*\*|__|\*|_)?\s*\[([^\[\]]{1,60})\]\s*(?:\*\*|__|\*|_)?\s*:?\s+(.+)$/);
+      if (inlineMatch) {
+        const inlineHeading = translateLyricSectionTag(inlineMatch[1]);
+        const restLine = inlineMatch[2].trim();
+        flushStanza();
+        currentBlock = { heading: inlineHeading, stanzas: [] };
+        blocks.push(currentBlock);
+        if (restLine) currentStanza.push(restLine);
+        continue;
+      }
+
+      currentStanza.push(trimmed);
+    }
+    flushStanza();
+    return blocks;
+  }
+
+  function resolveTrackLyricsState(track) {
+    if (!track || typeof track !== 'object') {
+      return { mode: 'unavailable', badge: 'Sin letra', message: 'Letra no disponible', subtext: 'Selecciona una pista de tu biblioteca.', blocks: [] };
+    }
+
+    const rawLyrics = (typeof track.lyrics === 'string') ? track.lyrics.trim() : '';
+    const styleNorm = normCmp(track.style);
+    const lyricsNorm = normCmp(rawLyrics);
+    const lyricsEqualsStyle = Boolean(rawLyrics && styleNorm && lyricsNorm === styleNorm);
+
+    const explicitInstr = Boolean(
+      track.is_instrumental === true ||
+      track.make_instrumental === true ||
+      String(track.lyrics_mode || '').trim().toLowerCase() === 'instrumental' ||
+      (rawLyrics && INSTR_ONLY_RE.test(rawLyrics))
+    );
+
+    if (explicitInstr) {
+      return {
+        mode: 'instrumental',
+        badge: 'Instrumental',
+        message: 'Canción instrumental',
+        subtext: 'Esta pista fue generada sin voz principal.',
+        blocks: []
+      };
+    }
+
+    const safeLyrics = lyricsEqualsStyle ? '' : rawLyrics;
+    if (safeLyrics) {
+      const blocks = parseLyricsIntoBlocks(safeLyrics);
+      if (blocks.length > 0) {
+        return {
+          mode: 'lyrics',
+          badge: 'Letra original',
+          message: '',
+          subtext: '',
+          blocks
+        };
+      }
+    }
+
+    const titleIsInstr = /\binstrumental\b/i.test(String(track.title || '')) ||
+      (Array.isArray(track.tags) && track.tags.some(tg => /instrumental/i.test(String(tg))));
+    if (titleIsInstr) {
+      return {
+        mode: 'instrumental',
+        badge: 'Instrumental',
+        message: 'Canción instrumental',
+        subtext: 'Esta pista corresponde a una composición instrumental.',
+        blocks: []
+      };
+    }
+
+    return {
+      mode: 'unavailable',
+      badge: 'Sin letra',
+      message: 'Letra no disponible',
+      subtext: 'Esta pista no cuenta con letra original registrada.',
+      blocks: []
+    };
+  }
+
+  function appendSafeFormattedLine(parentEl, rawLine) {
+    // Limpieza únicamente de presentación para encabezados Markdown (###) y negritas/cursivas;
+    // renderizado 100% con nodos DOM y textContent (nunca innerHTML) para impedir XSS.
+    const line = String(rawLine || '').replace(/^#{1,6}\s+/, '').replace(/^>\s?/, '');
+    const tokenRe = /(\*\*[^*]+\*\*|__[^_]+__|\*[^*\n]+\*|_[^_\n]+_)/g;
+    let lastIdx = 0;
+    let m;
+    while ((m = tokenRe.exec(line)) !== null) {
+      if (m.index > lastIdx) {
+        parentEl.appendChild(document.createTextNode(line.slice(lastIdx, m.index)));
+      }
+      const tok = m[0];
+      if ((tok.startsWith('**') && tok.endsWith('**')) || (tok.startsWith('__') && tok.endsWith('__'))) {
+        const strong = document.createElement('strong');
+        strong.textContent = tok.slice(2, -2);
+        parentEl.appendChild(strong);
+      } else {
+        const em = document.createElement('em');
+        em.textContent = tok.slice(1, -1);
+        parentEl.appendChild(em);
+      }
+      lastIdx = m.index + tok.length;
+    }
+    if (lastIdx < line.length) {
+      parentEl.appendChild(document.createTextNode(line.slice(lastIdx)));
+    }
+  }
+
+  let lastRenderedKey = null;
+
+  function renderExpandedLyrics(track) {
+    const bodyEl = document.getElementById('gplayerExpLyricsBody');
+    const badgeEl = document.getElementById('gplayerExpLyricsBadge');
+    const scrollEl = document.getElementById('gplayerExpLyricsScroll');
+    if (!bodyEl) return null;
+
+    const resolved = resolveTrackLyricsState(track);
+    const renderKey = `${track ? track.id : 'none'}::${resolved.mode}::${track ? (track.lyrics || '').length : 0}`;
+    if (badgeEl) badgeEl.textContent = resolved.badge;
+
+    if (renderKey === lastRenderedKey && bodyEl.childNodes.length > 0) {
+      return resolved;
+    }
+    lastRenderedKey = renderKey;
+
+    while (bodyEl.firstChild) bodyEl.removeChild(bodyEl.firstChild);
+
+    if (resolved.mode !== 'lyrics') {
+      const box = document.createElement('div');
+      box.className = 'lyrics-state-box';
+      const icon = document.createElement('i');
+      icon.className = resolved.mode === 'instrumental' ? 'ph ph-piano-keys' : 'ph ph-file-text';
+      const title = document.createElement('div');
+      title.className = 'lyrics-state-title';
+      title.textContent = resolved.message;
+      const sub = document.createElement('div');
+      sub.className = 'lyrics-state-sub';
+      sub.textContent = resolved.subtext;
+      box.appendChild(icon);
+      box.appendChild(title);
+      box.appendChild(sub);
+      bodyEl.appendChild(box);
+      if (scrollEl) scrollEl.scrollTop = 0;
+      return resolved;
+    }
+
+    const frag = document.createDocumentFragment();
+    resolved.blocks.forEach((blk) => {
+      const secEl = document.createElement('div');
+      secEl.className = 'lyrics-section-block';
+
+      if (blk.heading) {
+        const hEl = document.createElement('div');
+        hEl.className = 'lyrics-section-heading';
+        hEl.textContent = blk.heading;
+        secEl.appendChild(hEl);
+      }
+
+      blk.stanzas.forEach((lines) => {
+        const stanzaEl = document.createElement('div');
+        stanzaEl.className = 'lyrics-stanza';
+        lines.forEach((ln) => {
+          const p = document.createElement('p');
+          p.className = 'lyrics-line';
+          appendSafeFormattedLine(p, ln);
+          stanzaEl.appendChild(p);
+        });
+        secEl.appendChild(stanzaEl);
+      });
+
+      frag.appendChild(secEl);
+    });
+
+    bodyEl.appendChild(frag);
+    if (scrollEl) scrollEl.scrollTop = 0;
+    return resolved;
+  }
+
+  return {
+    translateLyricSectionTag,
+    parseLyricsIntoBlocks,
+    resolveTrackLyricsState,
+    renderExpandedLyrics,
+    resetCache: () => { lastRenderedKey = null; }
+  };
+})();
+
+
+/* ==========================================================================
+   RODRIX MUSIC CREATOR 4.0 — VISUALIZADOR DE FORMA DE ONDA REAL (HiDPI + FALLBACK REAL)
+   ========================================================================== */
+window.RodrixWaveformEngine = (function() {
+  const MAX_CACHE = 24;
+  const PEAK_BUCKETS = 512;
+  const peaksCache = new Map();
+  let decodeAudioCtx = null;
+  let activeFetchCtrl = null;
+  let currentUrl = null;
+  let currentMode = 'idle'; // 'idle' | 'loading' | 'ready' | 'fallback'
+  let currentPeaks = null;
+  let progressRatio = 0;
+  let bufferedRatio = 0;
+  let currentDuration = 0;
+  let isPlaying = false;
+  let rafId = null;
+  let resizeObserver = null;
+  let initialized = false;
+  const shellIds = ['waveform', 'gplayerExpWaveform'];
+  const hoverState = new WeakMap();
+
+  function getShells() {
+    const out = [];
+    for (const id of shellIds) {
+      const el = document.getElementById(id);
+      if (el) out.push(el);
+    }
+    return out;
+  }
+
+  function formatSec(sec) {
+    if (!isFinite(sec) || sec < 0) return '0:00';
+    const s = Math.floor(sec);
+    const m = Math.floor(s / 60);
+    const rem = s % 60;
+    return `${m}:${rem < 10 ? '0' : ''}${rem}`;
+  }
+
+  function setCache(url, entry) {
+    if (peaksCache.has(url)) peaksCache.delete(url);
+    peaksCache.set(url, entry);
+    if (peaksCache.size > MAX_CACHE) {
+      const firstKey = peaksCache.keys().next().value;
+      peaksCache.delete(firstKey);
+    }
+  }
+
+  function getDecodeContext() {
+    const Ctor = window.AudioContext || window.webkitAudioContext;
+    if (!Ctor) return null;
+    if (!decodeAudioCtx || decodeAudioCtx.state === 'closed') {
+      decodeAudioCtx = new Ctor();
+    }
+    return decodeAudioCtx;
+  }
+
+  function suspendDecodeContext() {
+    if (decodeAudioCtx && decodeAudioCtx.state === 'running' && typeof decodeAudioCtx.suspend === 'function') {
+      decodeAudioCtx.suspend().catch(() => {});
+    }
+  }
+
+  function computeRealPeaks(audioBuffer, buckets) {
+    const numChannels = Math.max(1, audioBuffer.numberOfChannels || 1);
+    const length = audioBuffer.length || 0;
+    if (!length) return null;
+
+    const ch0 = audioBuffer.getChannelData(0);
+    const ch1 = numChannels > 1 ? audioBuffer.getChannelData(1) : null;
+    const out = new Float32Array(buckets);
+    const blockSize = Math.max(1, Math.floor(length / buckets));
+    let maxPeak = 0.0001;
+
+    for (let i = 0; i < buckets; i++) {
+      const start = Math.floor((i * length) / buckets);
+      const end = Math.min(length, start + blockSize);
+      const step = Math.max(1, Math.floor((end - start) / 64));
+      let peak = 0;
+      for (let j = start; j < end; j += step) {
+        let v = Math.abs(ch0[j] || 0);
+        if (ch1) {
+          const v1 = Math.abs(ch1[j] || 0);
+          if (v1 > v) v = v1;
+        }
+        if (v > peak) peak = v;
+      }
+      out[i] = peak;
+      if (peak > maxPeak) maxPeak = peak;
+    }
+
+    for (let i = 0; i < buckets; i++) {
+      out[i] = Math.min(1, out[i] / maxPeak);
+    }
+    return out;
+  }
+
+  function updateShellModeAttrs() {
+    const pct = Math.round(progressRatio * 100);
+    const bufPct = Math.round(bufferedRatio * 100);
+    getShells().forEach((shell) => {
+      shell.setAttribute('data-wf-mode', currentMode);
+      shell.setAttribute('aria-valuenow', String(pct));
+      const fbFill = shell.querySelector('.rodrix-wf-fb-fill');
+      const fbBuf = shell.querySelector('.rodrix-wf-fb-buffered');
+      const fbHandle = shell.querySelector('.rodrix-wf-fb-handle');
+      const fbPct = shell.querySelector('.rodrix-wf-fb-pct');
+      const fbLabel = shell.querySelector('.rodrix-wf-fb-label');
+      if (fbFill) fbFill.style.width = `${(progressRatio * 100).toFixed(2)}%`;
+      if (fbBuf) fbBuf.style.width = `${(bufferedRatio * 100).toFixed(2)}%`;
+      if (fbHandle) fbHandle.style.left = `${(progressRatio * 100).toFixed(2)}%`;
+      if (fbPct) fbPct.textContent = `${pct}%`;
+      if (fbLabel) {
+        fbLabel.textContent = (currentMode === 'loading') ? 'Analizando onda real...' : 'Barra de progreso';
+      }
+    });
+  }
+
+  function drawRoundedBar(ctx, x, y, w, h, r) {
+    const rad = Math.min(r, w * 0.5, h * 0.5);
+    ctx.beginPath();
+    ctx.moveTo(x + rad, y);
+    ctx.lineTo(x + w - rad, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+    ctx.lineTo(x + w, y + h - rad);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+    ctx.lineTo(x + rad, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+    ctx.lineTo(x, y + rad);
+    ctx.quadraticCurveTo(x, y, x + rad, y);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function paintShell(shell) {
+    if (!shell) return;
+    const canvas = shell.querySelector('.rodrix-wf-canvas');
+    if (!canvas) return;
+    const rect = shell.getBoundingClientRect();
+    const cssW = Math.round(rect.width);
+    const cssH = Math.round(rect.height);
+    if (cssW <= 4 || cssH <= 4) return;
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    const targetW = Math.max(1, Math.round(cssW * dpr));
+    const targetH = Math.max(1, Math.round(cssH * dpr));
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+    }
+
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.save();
+    ctx.scale(dpr, dpr);
+    ctx.clearRect(0, 0, cssW, cssH);
+
+    if (currentMode !== 'ready' || !currentPeaks || !currentPeaks.length) {
+      ctx.restore();
+      return;
+    }
+
+    const padX = 8;
+    const padY = 6;
+    const usableW = Math.max(16, cssW - padX * 2);
+    const usableH = Math.max(12, cssH - padY * 2);
+    const centerY = padY + usableH * 0.5;
+
+    const barW = Math.max(2, Math.min(3.6, usableW / 120));
+    const barGap = Math.max(1.4, barW * 0.65);
+    const stride = barW + barGap;
+    const barCount = Math.max(12, Math.floor(usableW / stride));
+    const totalBarsW = barCount * stride - barGap;
+    const startX = padX + (usableW - totalBarsW) * 0.5;
+
+    const playheadX = startX + Math.max(0, Math.min(1, progressRatio)) * totalBarsW;
+    const bufferedX = startX + Math.max(0, Math.min(1, bufferedRatio)) * totalBarsW;
+
+    const playedGrad = ctx.createLinearGradient(0, padY, 0, padY + usableH);
+    playedGrad.addColorStop(0, '#38BDF8');
+    playedGrad.addColorStop(0.5, '#A5B4FC');
+    playedGrad.addColorStop(1, '#6366F1');
+
+    const unplayedColor = 'rgba(129, 140, 248, 0.30)';
+    const bufferedColor = 'rgba(165, 180, 252, 0.44)';
+
+    // Línea central sutil
+    ctx.fillStyle = 'rgba(129, 140, 248, 0.14)';
+    ctx.fillRect(startX, centerY - 0.5, totalBarsW, 1);
+
+    const nPeaks = currentPeaks.length;
+    for (let i = 0; i < barCount; i++) {
+      const pStart = Math.floor((i * nPeaks) / barCount);
+      const pEnd = Math.max(pStart + 1, Math.floor(((i + 1) * nPeaks) / barCount));
+      let amp = 0;
+      for (let p = pStart; p < pEnd && p < nPeaks; p++) {
+        if (currentPeaks[p] > amp) amp = currentPeaks[p];
+      }
+      const barH = Math.max(3, Math.round(amp * usableH * 0.94));
+      const x = startX + i * stride;
+      const y = centerY - barH * 0.5;
+
+      if (x + barW * 0.5 <= playheadX) {
+        ctx.fillStyle = playedGrad;
+      } else if (x <= bufferedX) {
+        ctx.fillStyle = bufferedColor;
+      } else {
+        ctx.fillStyle = unplayedColor;
+      }
+      drawRoundedBar(ctx, x, y, barW, barH, Math.min(2, barW * 0.5));
+    }
+
+    // Indicador de hover en escritorio
+    const hov = hoverState.get(shell);
+    if (hov && hov.active) {
+      const hx = startX + Math.max(0, Math.min(1, hov.ratio)) * totalBarsW;
+      ctx.fillStyle = 'rgba(224, 231, 255, 0.42)';
+      ctx.fillRect(hx - 0.5, padY * 0.5, 1, cssH - padY);
+    }
+
+    // Cursor / Playhead real en tiempo real
+    ctx.save();
+    ctx.shadowColor = 'rgba(129, 140, 248, 0.9)';
+    ctx.shadowBlur = 8;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(playheadX - 1, 3, 2, cssH - 6);
+    ctx.beginPath();
+    ctx.arc(playheadX, 5, 3.2, 0, Math.PI * 2);
+    ctx.arc(playheadX, cssH - 5, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.restore();
+  }
+
+  function paintAll() {
+    updateShellModeAttrs();
+    getShells().forEach(paintShell);
+  }
+
+  function tickLoop() {
+    if (!isPlaying || document.hidden) {
+      rafId = null;
+      return;
+    }
+    const audioEl = document.getElementById('globalAudioElement');
+    if (audioEl && currentDuration > 0 && isFinite(audioEl.currentTime)) {
+      progressRatio = Math.max(0, Math.min(1, audioEl.currentTime / currentDuration));
+    }
+    paintAll();
+    rafId = requestAnimationFrame(tickLoop);
+  }
+
+  function ensureRaf() {
+    if (isPlaying && !document.hidden && !rafId) {
+      rafId = requestAnimationFrame(tickLoop);
+    } else if ((!isPlaying || document.hidden) && rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+  }
+
+  async function loadUrl(url) {
+    if (!url) {
+      reset();
+      return;
+    }
+    if (url === currentUrl && (currentMode === 'ready' || currentMode === 'fallback')) {
+      paintAll();
+      return;
+    }
+    currentUrl = url;
+    progressRatio = 0;
+    bufferedRatio = 0;
+
+    if (peaksCache.has(url)) {
+      const cached = peaksCache.get(url);
+      currentMode = cached.mode;
+      currentPeaks = cached.peaks;
+      paintAll();
+      return;
+    }
+
+    if (activeFetchCtrl) {
+      try { activeFetchCtrl.abort(); } catch(e){}
+      activeFetchCtrl = null;
+    }
+
+    currentMode = 'loading';
+    currentPeaks = null;
+    paintAll();
+
+    const ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    activeFetchCtrl = ctrl;
+
+    try {
+      const resolvedUrl = new URL(url, window.location.href);
+      const isSameOrigin = (resolvedUrl.origin === window.location.origin);
+      const fetchOpts = {
+        credentials: isSameOrigin ? 'same-origin' : 'omit',
+        mode: isSameOrigin ? 'same-origin' : 'cors',
+        signal: ctrl ? ctrl.signal : undefined
+      };
+      const resp = await fetch(resolvedUrl.href, fetchOpts);
+      if (!resp.ok || resp.type === 'opaque') {
+        throw new Error(`HTTP ${resp.status}`);
+      }
+      const arrBuf = await resp.arrayBuffer();
+      if (currentUrl !== url) return;
+      if (!arrBuf || arrBuf.byteLength < 128) {
+        throw new Error('Buffer de audio vacío');
+      }
+      const ctx = getDecodeContext();
+      if (!ctx) throw new Error('AudioContext no disponible');
+
+      const decoded = await ctx.decodeAudioData(arrBuf.slice(0));
+      suspendDecodeContext();
+      if (currentUrl !== url) return;
+
+      const peaks = computeRealPeaks(decoded, PEAK_BUCKETS);
+      if (!peaks) throw new Error('Sin muestras de audio');
+
+      setCache(url, { mode: 'ready', peaks, duration: decoded.duration || 0 });
+      currentMode = 'ready';
+      currentPeaks = peaks;
+      if (decoded.duration && !currentDuration) currentDuration = decoded.duration;
+      paintAll();
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+      if (currentUrl !== url) return;
+      // Fallback honesto: barra de progreso funcional (nunca formas de onda ficticias)
+      setCache(url, { mode: 'fallback', peaks: null, duration: 0 });
+      currentMode = 'fallback';
+      currentPeaks = null;
+      paintAll();
+    } finally {
+      if (activeFetchCtrl === ctrl) activeFetchCtrl = null;
+    }
+  }
+
+  function updateProgress(curSec, durSec, bufPct) {
+    if (isFinite(durSec) && durSec > 0) currentDuration = durSec;
+    progressRatio = (currentDuration > 0 && isFinite(curSec))
+      ? Math.max(0, Math.min(1, curSec / currentDuration))
+      : 0;
+    if (typeof bufPct === 'number' && isFinite(bufPct)) {
+      bufferedRatio = Math.max(0, Math.min(1, bufPct / 100));
+    }
+    paintAll();
+  }
+
+  function setPlaying(playing) {
+    isPlaying = Boolean(playing);
+    ensureRaf();
+    paintAll();
+  }
+
+  function reset() {
+    if (activeFetchCtrl) {
+      try { activeFetchCtrl.abort(); } catch(e){}
+      activeFetchCtrl = null;
+    }
+    isPlaying = false;
+    ensureRaf();
+    currentUrl = null;
+    currentMode = 'idle';
+    currentPeaks = null;
+    progressRatio = 0;
+    bufferedRatio = 0;
+    currentDuration = 0;
+    suspendDecodeContext();
+    paintAll();
+  }
+
+  function bindShellInteraction(shell, seekRatioCb) {
+    if (!shell || shell._rodrixWfBound) return;
+    shell._rodrixWfBound = true;
+
+    function ratioFromClientX(clientX) {
+      const rect = shell.getBoundingClientRect();
+      if (!rect.width) return 0;
+      return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    }
+
+    function updateHover(clientX, active) {
+      const tip = shell.querySelector('.rodrix-wf-hover-tip');
+      if (!active || currentMode === 'idle') {
+        hoverState.set(shell, { active: false, ratio: 0 });
+        shell.classList.remove('is-hovering');
+        paintShell(shell);
+        return;
+      }
+      const r = ratioFromClientX(clientX);
+      hoverState.set(shell, { active: true, ratio: r });
+      shell.classList.add('is-hovering');
+      if (tip) {
+        tip.textContent = formatSec(r * (currentDuration || 0));
+        tip.style.left = `${Math.max(8, Math.min(92, r * 100))}%`;
+      }
+      paintShell(shell);
+    }
+
+    if (window.PointerEvent) {
+      let dragging = false;
+      shell.addEventListener('pointerdown', (e) => {
+        if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
+        dragging = true;
+        try { shell.setPointerCapture(e.pointerId); } catch(err){}
+        seekRatioCb(ratioFromClientX(e.clientX));
+      });
+      shell.addEventListener('pointermove', (e) => {
+        if (dragging) {
+          seekRatioCb(ratioFromClientX(e.clientX));
+        } else if (e.pointerType === 'mouse') {
+          updateHover(e.clientX, true);
+        }
+      });
+      const endDrag = (e) => {
+        if (dragging) {
+          dragging = false;
+          try { shell.releasePointerCapture(e.pointerId); } catch(err){}
+        }
+      };
+      shell.addEventListener('pointerup', endDrag);
+      shell.addEventListener('pointercancel', endDrag);
+      shell.addEventListener('pointerleave', () => updateHover(0, false));
+    } else {
+      // Fallback para navegadores/WebViews antiguos sin PointerEvent
+      let dragging = false;
+      shell.addEventListener('mousedown', (e) => {
+        dragging = true;
+        seekRatioCb(ratioFromClientX(e.clientX));
+        const onMove = (ev) => { if (dragging) seekRatioCb(ratioFromClientX(ev.clientX)); };
+        const onUp = () => {
+          dragging = false;
+          window.removeEventListener('mousemove', onMove);
+          window.removeEventListener('mouseup', onUp);
+        };
+        window.addEventListener('mousemove', onMove);
+        window.addEventListener('mouseup', onUp);
+      });
+      shell.addEventListener('touchstart', (e) => {
+        if (!e.touches || !e.touches[0]) return;
+        dragging = true;
+        seekRatioCb(ratioFromClientX(e.touches[0].clientX));
+      }, { passive: true });
+      shell.addEventListener('touchmove', (e) => {
+        if (!dragging || !e.touches || !e.touches[0]) return;
+        seekRatioCb(ratioFromClientX(e.touches[0].clientX));
+      }, { passive: true });
+      shell.addEventListener('touchend', () => { dragging = false; });
+    }
+
+    shell.addEventListener('keydown', (e) => {
+      if (!currentDuration || currentDuration <= 0) return;
+      if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        seekRatioCb(Math.min(1, progressRatio + 5 / currentDuration));
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        seekRatioCb(Math.max(0, progressRatio - 5 / currentDuration));
+      }
+    });
+  }
+
+  function refreshLayout() {
+    requestAnimationFrame(() => paintAll());
+  }
+
+  function init(seekRatioCb) {
+    if (initialized) {
+      refreshLayout();
+      return;
+    }
+    initialized = true;
+    const shells = getShells();
+    shells.forEach((s) => bindShellInteraction(s, seekRatioCb));
+
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(() => {
+        paintAll();
+      });
+      shells.forEach((s) => resizeObserver.observe(s));
+    }
+
+    document.addEventListener('visibilitychange', () => {
+      ensureRaf();
+      if (!document.hidden) paintAll();
+    });
+
+    paintAll();
+  }
+
+  return {
+    init,
+    loadUrl,
+    updateProgress,
+    setPlaying,
+    refreshLayout,
+    reset,
+    getMode: () => currentMode,
+    hasRealPeaks: () => Boolean(currentMode === 'ready' && currentPeaks && currentPeaks.length > 0),
+    getCacheSize: () => peaksCache.size
+  };
+})();
+
+
+/* ==========================================================================
+   RODRIX MUSIC CREATOR 4.0 — DETECCIÓN Y ADAPTACIÓN AUTOMÁTICA DE VIEWPORT
+   ========================================================================== */
+(function setupResponsiveViewportSync() {
+  function syncViewportMetrics() {
+    const vh = (window.visualViewport && window.visualViewport.height)
+      ? window.visualViewport.height
+      : window.innerHeight;
+    if (vh > 0) {
+      document.documentElement.style.setProperty('--app-dvh', `${Math.round(vh)}px`);
+    }
+    if (window.RodrixWaveformEngine) {
+      window.RodrixWaveformEngine.refreshLayout();
+    }
+  }
+  syncViewportMetrics();
+  window.addEventListener('resize', syncViewportMetrics, { passive: true });
+  window.addEventListener('orientationchange', () => {
+    syncViewportMetrics();
+    setTimeout(syncViewportMetrics, 180);
+  }, { passive: true });
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', syncViewportMetrics, { passive: true });
+  }
+})();
+
+
+/* ==========================================================================
    RODRIX MUSIC CREATOR 4.0 — CONTROLADOR CENTRALIZADO DE REPRODUCCIÓN (SINGLE SOURCE OF TRUTH)
    ========================================================================== */
 window.GlobalAudioController = (function() {
@@ -10095,6 +11465,7 @@ window.GlobalAudioController = (function() {
     audioEl.addEventListener('play', () => {
       state.status = 'playing';
       pauseExternalPreviews();
+      if (window.RodrixWaveformEngine) window.RodrixWaveformEngine.setPlaying(true);
       renderUI();
     });
 
@@ -10102,6 +11473,7 @@ window.GlobalAudioController = (function() {
       if (state.status !== 'loading' && state.status !== 'error') {
         state.status = 'paused';
       }
+      if (window.RodrixWaveformEngine) window.RodrixWaveformEngine.setPlaying(false);
       renderUI();
     });
 
@@ -10121,6 +11493,7 @@ window.GlobalAudioController = (function() {
     });
 
     audioEl.addEventListener('ended', () => {
+      if (window.RodrixWaveformEngine) window.RodrixWaveformEngine.setPlaying(false);
       onTrackEnded();
     });
 
@@ -10129,12 +11502,20 @@ window.GlobalAudioController = (function() {
       console.warn('[GlobalPlayer] Error en elemento audio:', err);
       state.status = 'error';
       state.error = err ? (err.message || `Código ${err.code}`) : 'Error de reproducción';
+      if (window.RodrixWaveformEngine) window.RodrixWaveformEngine.setPlaying(false);
       showToast('No se pudo reproducir el archivo de audio.', 'err');
       renderUI();
     });
 
+    if (window.RodrixWaveformEngine) {
+      window.RodrixWaveformEngine.init((ratio) => seekRatio(ratio));
+    }
+    if (typeof initWaveSurfer === 'function') {
+      initWaveSurfer();
+    }
     bindUIEvents();
     setupMediaSession();
+    renderUI();
   }
 
   function pauseExternalPreviews() {
@@ -10228,7 +11609,7 @@ window.GlobalAudioController = (function() {
     if (miniEl) miniEl.classList.add('active');
     document.body.classList.add('has-gplayer');
 
-    // Sincronización con reproductor legacy #player
+    // Sincronización con reproductor de Biblioteca #player
     const legacyPlayer = document.getElementById('player');
     if (legacyPlayer) legacyPlayer.classList.add('show');
     const legacyTitle = document.getElementById('playerTitle');
@@ -10250,19 +11631,21 @@ window.GlobalAudioController = (function() {
     if (playPromise !== undefined) {
       playPromise.then(() => {
         state.status = 'playing';
+        if (window.RodrixWaveformEngine) window.RodrixWaveformEngine.setPlaying(true);
         renderUI();
       }).catch(err => {
         if (err.name === 'AbortError') return;
         console.warn('[GlobalPlayer] Autoplay bloqueado o aviso:', err);
         state.status = 'paused';
+        if (window.RodrixWaveformEngine) window.RodrixWaveformEngine.setPlaying(false);
         renderUI();
       });
     }
 
-    // Sincronizar WaveSurfer legacy si existe
+    // Cargar forma de onda real sincronizada (sin duplicar instancias de <audio>)
     if (typeof initWaveSurfer === 'function') {
       try {
-        if (!window.wavesurfer && typeof WaveSurfer !== 'undefined') {
+        if (!window.wavesurfer) {
           initWaveSurfer();
         }
         if (window.wavesurfer) {
@@ -10297,10 +11680,12 @@ window.GlobalAudioController = (function() {
     pauseExternalPreviews();
     audioEl.play().then(() => {
       state.status = 'playing';
+      if (window.RodrixWaveformEngine) window.RodrixWaveformEngine.setPlaying(true);
       renderUI();
     }).catch(err => {
       console.warn('[GlobalPlayer] Play error:', err);
       state.status = 'paused';
+      if (window.RodrixWaveformEngine) window.RodrixWaveformEngine.setPlaying(false);
       renderUI();
     });
   }
@@ -10309,6 +11694,7 @@ window.GlobalAudioController = (function() {
     if (!audioEl) return;
     audioEl.pause();
     state.status = 'paused';
+    if (window.RodrixWaveformEngine) window.RodrixWaveformEngine.setPlaying(false);
     renderUI();
   }
 
@@ -10318,6 +11704,7 @@ window.GlobalAudioController = (function() {
     audioEl.currentTime = 0;
     state.currentTime = 0;
     state.status = 'paused';
+    if (window.RodrixWaveformEngine) window.RodrixWaveformEngine.setPlaying(false);
     renderUI();
   }
 
@@ -10331,6 +11718,9 @@ window.GlobalAudioController = (function() {
     state.queueIndex = -1;
     window.currentTrackId = null;
 
+    if (window.RodrixWaveformEngine) window.RodrixWaveformEngine.reset();
+    if (window.RodrixLyricsRenderer) window.RodrixLyricsRenderer.resetCache();
+
     const miniEl = document.getElementById('globalMiniPlayer');
     if (miniEl) miniEl.classList.remove('active');
     document.body.classList.remove('has-gplayer');
@@ -10339,8 +11729,10 @@ window.GlobalAudioController = (function() {
     if (expEl) expEl.style.display = 'none';
     state.isExpanded = false;
 
-    const legacyPlayer = document.getElementById('player');
-    if (legacyPlayer) legacyPlayer.classList.remove('show');
+    const legacyTitle = document.getElementById('playerTitle');
+    if (legacyTitle) legacyTitle.textContent = 'Selecciona una pista para reproducir';
+    const legacySub = document.getElementById('playerSubtitle');
+    if (legacySub) legacySub.textContent = 'Rodrix Master Audio Player';
 
     if ('mediaSession' in navigator) {
       try { navigator.mediaSession.playbackState = 'none'; } catch(e){}
@@ -10403,16 +11795,20 @@ window.GlobalAudioController = (function() {
   function seekTo(seconds) {
     if (!audioEl || !state.track) return;
     const target = Math.max(0, Math.min(state.duration || 99999, seconds));
-    audioEl.currentTime = target;
+    try { audioEl.currentTime = target; } catch(e){}
     state.currentTime = target;
     updateTimelineUI();
     updateMediaSessionPosition();
   }
 
   function seekRatio(ratio) {
-    if (!state.duration || state.duration <= 0) return;
+    const effDur = (state.duration && state.duration > 0)
+      ? state.duration
+      : ((audioEl && isFinite(audioEl.duration) && audioEl.duration > 0) ? audioEl.duration : 0);
+    if (!effDur || effDur <= 0) return;
+    state.duration = effDur;
     const clamped = Math.max(0, Math.min(1, ratio));
-    seekTo(clamped * state.duration);
+    seekTo(clamped * effDur);
   }
 
   function setVolume(val) {
@@ -10447,10 +11843,19 @@ window.GlobalAudioController = (function() {
   }
 
   function toggleExpanded(forceState = null) {
-    state.isExpanded = (forceState !== null) ? forceState : !state.isExpanded;
+    const nextState = (forceState !== null) ? Boolean(forceState) : !state.isExpanded;
+    state.isExpanded = nextState;
     const expEl = document.getElementById('globalPlayerExpanded');
     if (expEl) {
       expEl.style.display = state.isExpanded ? 'flex' : 'none';
+    }
+    if (state.isExpanded) {
+      if (window.RodrixLyricsRenderer) {
+        window.RodrixLyricsRenderer.renderExpandedLyrics(state.track);
+      }
+      if (window.RodrixWaveformEngine) {
+        window.RodrixWaveformEngine.refreshLayout();
+      }
     }
   }
 
@@ -10507,6 +11912,10 @@ window.GlobalAudioController = (function() {
 
     const legacyTimer = document.getElementById('playerTimer');
     if (legacyTimer) legacyTimer.textContent = `${formatTime(cur)} / ${formatTime(dur)}`;
+
+    if (window.RodrixWaveformEngine) {
+      window.RodrixWaveformEngine.updateProgress(cur, dur);
+    }
   }
 
   function updateBufferedUI() {
@@ -10520,6 +11929,9 @@ window.GlobalAudioController = (function() {
         const barBuf = document.getElementById('gplayerTimelineBuffered');
         if (topBuf) topBuf.style.width = `${bufPct}%`;
         if (barBuf) barBuf.style.width = `${bufPct}%`;
+        if (window.RodrixWaveformEngine) {
+          window.RodrixWaveformEngine.updateProgress(state.currentTime || 0, state.duration, bufPct);
+        }
       }
     } catch(e) {}
   }
@@ -10530,12 +11942,15 @@ window.GlobalAudioController = (function() {
     const volFill = document.getElementById('gplayerVolumeFill');
     if (volFill) volFill.style.width = `${volPct}%`;
 
+    const iconClass = (vol === 0 || state.muted)
+      ? 'ph ph-speaker-slash'
+      : (vol < 0.4 ? 'ph ph-speaker-low' : 'ph ph-speaker-high');
+
     const icon = document.getElementById('gplayerVolumeIcon');
-    if (icon) {
-      if (vol === 0 || state.muted) icon.className = 'ph ph-speaker-slash';
-      else if (vol < 0.4) icon.className = 'ph ph-speaker-low';
-      else icon.className = 'ph ph-speaker-high';
-    }
+    if (icon) icon.className = iconClass;
+
+    const wsVolIcon = document.getElementById('wsVolumeIcon');
+    if (wsVolIcon) wsVolIcon.className = iconClass;
 
     const expVol = document.getElementById('gplayerExpVolume');
     if (expVol) expVol.value = vol;
@@ -10595,22 +12010,57 @@ window.GlobalAudioController = (function() {
 
     const wsIcon = document.getElementById('wsPlayIcon');
     const wsText = document.getElementById('wsPlayText');
-    if (wsIcon) wsIcon.className = isPlay ? 'ph ph-pause' : 'ph ph-play';
+    if (wsIcon) wsIcon.className = isLoad ? 'ph ph-spinner ph-spin' : (isPlay ? 'ph ph-pause' : 'ph ph-play');
     if (wsText) wsText.textContent = isPlay ? 'Pausa' : 'Play';
 
     if (t) {
       const title = t.title || 'Pista de audio';
-      const sub = t.style || (t.duration ? `Duración: ${formatTime(t.duration)}` : 'Rodrix Master Pro');
+      const lyricsState = window.RodrixLyricsRenderer
+        ? window.RodrixLyricsRenderer.resolveTrackLyricsState(t)
+        : { mode: 'unavailable', badge: 'Sin letra' };
+      const durText = (state.duration || t.duration) ? formatTime(state.duration || parseFloat(t.duration)) : '';
+      const modeLabel = lyricsState.mode === 'instrumental'
+        ? 'Canción instrumental'
+        : (lyricsState.mode === 'lyrics' ? 'Letra original disponible' : 'Rodrix Master Pro');
+      const cleanSub = [modeLabel, durText].filter(Boolean).join(' • ');
 
       const titleEl = document.getElementById('gplayerTitle');
       const subEl = document.getElementById('gplayerSubtext');
       if (titleEl) { titleEl.textContent = title; titleEl.title = title; }
-      if (subEl) subEl.textContent = sub;
+      if (subEl) subEl.textContent = cleanSub || 'Rodrix Master Pro';
+
+      const libTitleEl = document.getElementById('playerTitle');
+      const libSubEl = document.getElementById('playerSubtitle');
+      if (libTitleEl) libTitleEl.textContent = title;
+      if (libSubEl) libSubEl.textContent = cleanSub || 'Rodrix Master Audio Player';
 
       const expTitle = document.getElementById('gplayerExpTitle');
       const expDet = document.getElementById('gplayerExpDetails');
       if (expTitle) expTitle.textContent = title;
-      if (expDet) expDet.textContent = sub;
+      if (expDet) expDet.textContent = cleanSub || 'Rodrix Master Pro';
+
+      const expTags = document.getElementById('gplayerExpTags');
+      if (expTags) {
+        while (expTags.firstChild) expTags.removeChild(expTags.firstChild);
+        const mkTag = (txt, bg, fg) => {
+          const sp = document.createElement('span');
+          sp.className = 'badge';
+          sp.style.background = bg;
+          sp.style.color = fg;
+          sp.textContent = txt;
+          return sp;
+        };
+        expTags.appendChild(mkTag('Master Studio Pro', 'rgba(99,102,241,0.2)', '#C7D2FE'));
+        if (lyricsState.mode === 'instrumental') {
+          expTags.appendChild(mkTag('Instrumental', 'rgba(16,185,129,0.2)', '#6EE7B7'));
+        } else if (lyricsState.mode === 'lyrics') {
+          expTags.appendChild(mkTag('Letra', 'rgba(56,189,248,0.18)', '#7DD3FC'));
+        }
+      }
+
+      if (window.RodrixLyricsRenderer) {
+        window.RodrixLyricsRenderer.renderExpandedLyrics(t);
+      }
 
       const thumbImg = document.getElementById('gplayerThumbImg');
       const defIcon = document.getElementById('gplayerDefaultThumbIcon');
@@ -10628,6 +12078,8 @@ window.GlobalAudioController = (function() {
         if (expImg) expImg.style.display = 'none';
         if (expDef) expDef.style.display = 'block';
       }
+    } else if (window.RodrixLyricsRenderer) {
+      window.RodrixLyricsRenderer.renderExpandedLyrics(null);
     }
 
     document.querySelectorAll('.track').forEach(card => {
@@ -10662,6 +12114,26 @@ window.GlobalAudioController = (function() {
     const expPlayBtn = document.getElementById('gplayerExpPlayBtn');
     if (expPlayBtn) expPlayBtn.onclick = () => togglePlay();
 
+    const wsPlayBtn = document.getElementById('wsPlayPauseBtn');
+    if (wsPlayBtn) wsPlayBtn.onclick = () => togglePlay();
+
+    const wsExpandBtn = document.getElementById('wsExpandBtn');
+    if (wsExpandBtn) wsExpandBtn.onclick = () => {
+      if (!state.track) {
+        const libTracks = window.$ ? (window.$('libList')?._tracks || []) : [];
+        if (libTracks.length > 0) playTrack(libTracks[0], libTracks);
+      }
+      toggleExpanded(true);
+    };
+
+    const wsMuteBtn = document.getElementById('wsMuteBtn');
+    if (wsMuteBtn) wsMuteBtn.onclick = () => toggleMute();
+
+    const wsVol = document.getElementById('wsVolume');
+    if (wsVol) {
+      wsVol.oninput = (e) => setVolume(parseFloat(e.target.value));
+    }
+
     const prevBtn = document.getElementById('gplayerPrevBtn');
     if (prevBtn) prevBtn.onclick = () => prevTrack();
 
@@ -10691,6 +12163,19 @@ window.GlobalAudioController = (function() {
 
     const collapseBtn = document.getElementById('gplayerExpCollapseBtn');
     if (collapseBtn) collapseBtn.onclick = () => toggleExpanded(false);
+
+    const expBackdrop = document.getElementById('globalPlayerExpanded');
+    if (expBackdrop) {
+      expBackdrop.addEventListener('click', (e) => {
+        if (e.target === expBackdrop) toggleExpanded(false);
+      });
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && state.isExpanded) {
+        toggleExpanded(false);
+      }
+    });
 
     const expCloseBtn = document.getElementById('gplayerExpCloseBtn');
     if (expCloseBtn) expCloseBtn.onclick = () => close();
@@ -10728,7 +12213,6 @@ window.GlobalAudioController = (function() {
 
     setupScrubber(document.getElementById('gplayerTopProgress'));
     setupScrubber(document.getElementById('gplayerTimelineBar'));
-    setupScrubber(document.getElementById('gplayerExpWaveform'));
 
     // Convivencia de audio: Si otros reproductores inician, pausar el reproductor global
     ['voAudioPlayer', 'ampAudioPlayer'].forEach(id => {
@@ -10753,44 +12237,56 @@ window.GlobalAudioController = (function() {
 
     function handleSeekEvent(e) {
       const rect = container.getBoundingClientRect();
-      const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+      if (!rect.width) return;
+      const clientX = (e.touches && e.touches[0]) ? e.touches[0].clientX : e.clientX;
       const ratio = (clientX - rect.left) / rect.width;
       seekRatio(ratio);
     }
 
-    container.addEventListener('click', (e) => {
-      handleSeekEvent(e);
-    });
-
-    container.addEventListener('mousedown', (e) => {
-      isProgressDragging = true;
-      handleSeekEvent(e);
-      const onMove = (ev) => {
-        if (isProgressDragging) handleSeekEvent(ev);
+    if (window.PointerEvent) {
+      container.addEventListener('pointerdown', (e) => {
+        isProgressDragging = true;
+        try { container.setPointerCapture(e.pointerId); } catch(err){}
+        handleSeekEvent(e);
+      });
+      container.addEventListener('pointermove', (e) => {
+        if (isProgressDragging) handleSeekEvent(e);
+      });
+      const finishPointer = (e) => {
+        if (isProgressDragging) {
+          isProgressDragging = false;
+          try { container.releasePointerCapture(e.pointerId); } catch(err){}
+        }
       };
-      const onUp = () => {
-        isProgressDragging = false;
-        window.removeEventListener('mousemove', onMove);
-        window.removeEventListener('mouseup', onUp);
-      };
-      window.addEventListener('mousemove', onMove);
-      window.addEventListener('mouseup', onUp);
-    });
-
-    container.addEventListener('touchstart', (e) => {
-      isProgressDragging = true;
-      handleSeekEvent(e);
-      const onTouchMove = (ev) => {
-        if (isProgressDragging) handleSeekEvent(ev);
-      };
-      const onTouchEnd = () => {
-        isProgressDragging = false;
-        window.removeEventListener('touchmove', onTouchMove);
-        window.removeEventListener('touchend', onTouchEnd);
-      };
-      window.addEventListener('touchmove', onTouchMove);
-      window.addEventListener('touchend', onTouchEnd);
-    }, { passive: true });
+      container.addEventListener('pointerup', finishPointer);
+      container.addEventListener('pointercancel', finishPointer);
+    } else {
+      container.addEventListener('click', (e) => handleSeekEvent(e));
+      container.addEventListener('mousedown', (e) => {
+        isProgressDragging = true;
+        handleSeekEvent(e);
+        const onMove = (ev) => { if (isProgressDragging) handleSeekEvent(ev); };
+        const onUp = () => {
+          isProgressDragging = false;
+          window.removeEventListener('mousemove', onMove);
+          window.removeEventListener('mouseup', onUp);
+        };
+        window.addEventListener('mousemove', onMove);
+        window.addEventListener('mouseup', onUp);
+      });
+      container.addEventListener('touchstart', (e) => {
+        isProgressDragging = true;
+        handleSeekEvent(e);
+        const onTouchMove = (ev) => { if (isProgressDragging) handleSeekEvent(ev); };
+        const onTouchEnd = () => {
+          isProgressDragging = false;
+          window.removeEventListener('touchmove', onTouchMove);
+          window.removeEventListener('touchend', onTouchEnd);
+        };
+        window.addEventListener('touchmove', onTouchMove);
+        window.addEventListener('touchend', onTouchEnd);
+      }, { passive: true });
+    }
   }
 
   function formatTime(sec) {
@@ -10837,60 +12333,41 @@ if (document.readyState === 'loading') {
 let wavesurfer = null;
 
 function initWaveSurfer() {
-  if (typeof WaveSurfer === 'undefined') return;
-  if (wavesurfer) {
-    try { wavesurfer.destroy(); } catch(e){}
-  }
-  wavesurfer = WaveSurfer.create({
-    container: '#waveform',
-    waveColor: '#5A67D8',
-    progressColor: '#A5B4FC',
-    cursorColor: '#FFFFFF',
-    cursorWidth: 2,
-    barWidth: 2,
-    barGap: 2,
-    barRadius: 2,
-    height: 46,
-    normalize: true
-  });
-
-  wavesurfer.on('play', () => {
-    $('wsPlayIcon').className = 'ph ph-pause';
-    $('wsPlayText').textContent = 'Pausa';
-    document.querySelectorAll('.track').forEach(c => c.classList.toggle('playing', c.dataset.id === currentTrackId));
-  });
-
-  wavesurfer.on('pause', () => {
-    $('wsPlayIcon').className = 'ph ph-play';
-    $('wsPlayText').textContent = 'Play';
-    document.querySelectorAll('.track.playing').forEach(c => c.classList.remove('playing'));
-  });
-
-  wavesurfer.on('finish', () => {
-    $('wsPlayIcon').className = 'ph ph-play';
-    $('wsPlayText').textContent = 'Play';
-    document.querySelectorAll('.track.playing').forEach(c => c.classList.remove('playing'));
-  });
-
-  wavesurfer.on('timeupdate', (currentTime) => {
-    const dur = wavesurfer.getDuration() || 0;
-    $('playerTimer').textContent = `${fmtDur(currentTime)} / ${fmtDur(dur)}`;
-  });
-
-  wavesurfer.on('error', (err) => {
-    console.warn('WaveSurfer fallback:', err);
-    $('audio').src = wavesurfer._currentUrl || '';
-    $('audio').style.display = 'block';
-    $('audio').play().catch(()=>{});
-  });
-
-  $('wsPlayPauseBtn').onclick = () => {
-    if (wavesurfer) wavesurfer.playPause();
+  // Adaptador unificado sobre RodrixWaveformEngine y GlobalAudioController:
+  // evita duplicar elementos <audio> y garantiza forma de onda real sincronizada en #waveform y #gplayerExpWaveform.
+  const adapter = {
+    _currentUrl: null,
+    load(url) {
+      this._currentUrl = url;
+      if (window.RodrixWaveformEngine) {
+        window.RodrixWaveformEngine.loadUrl(url);
+      }
+    },
+    playPause() {
+      if (window.GlobalAudioController) window.GlobalAudioController.togglePlay();
+    },
+    pause() {
+      if (window.GlobalAudioController) window.GlobalAudioController.pause();
+    },
+    stop() {
+      if (window.GlobalAudioController) window.GlobalAudioController.stop();
+    },
+    setVolume(val) {
+      if (window.GlobalAudioController) window.GlobalAudioController.setVolume(val);
+    },
+    getDuration() {
+      return window.GlobalAudioController ? window.GlobalAudioController.getDuration() : 0;
+    },
+    isPlaying() {
+      return window.GlobalAudioController ? window.GlobalAudioController.isPlaying() : false;
+    },
+    destroy() {
+      if (window.RodrixWaveformEngine) window.RodrixWaveformEngine.reset();
+    }
   };
-
-  $('wsVolume').oninput = (e) => {
-    if (wavesurfer) wavesurfer.setVolume(parseFloat(e.target.value));
-  };
+  wavesurfer = adapter;
+  window.wavesurfer = adapter;
+  return adapter;
 }
 
 function playTrack(t) {
@@ -13222,7 +14699,8 @@ function onLibSearchOrFilterChange() {
     filtered = filtered.filter(t => {
       const title = (t.title || '').toLowerCase();
       const prompt = (t.prompt || '').toLowerCase();
-      return title.includes(query) || prompt.includes(query);
+      const lyrics = (t.lyrics || '').toLowerCase();
+      return title.includes(query) || prompt.includes(query) || lyrics.includes(query);
     });
   }
 
@@ -13267,7 +14745,7 @@ function renderLibraryFiltered(tracks) {
         <div class="t-meta">
           <span><i class="ph ph-clock" style="font-size:11px;"></i> ${fmtDur(t.duration)}</span>
           <span class="tag">Master Pro</span>
-          ${/instrumental/i.test(t.title) ? '<span class="tag" style="background:rgba(16,185,129,0.18);color:#6EE7B7;border-color:rgba(16,185,129,0.3);">Instrumental</span>' : ''}
+          ${(t.is_instrumental === true || /instrumental/i.test(t.title)) ? '<span class="tag" style="background:rgba(16,185,129,0.18);color:#6EE7B7;border-color:rgba(16,185,129,0.3);">Instrumental</span>' : ''}
           <span class="tag" style="background:rgba(34,197,94,0.12);color:#4ade80;border-color:rgba(34,197,94,0.3);"><i class="ph ph-cloud-check"></i> Drive 5TB</span>
         </div>
         <div class="t-actions">
