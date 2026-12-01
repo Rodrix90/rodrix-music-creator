@@ -46,6 +46,11 @@ try:
 except ImportError:
     chord_harmony_parser = None
 
+try:
+    import music_experience
+except ImportError:
+    music_experience = None
+
 # Cargar variables de entorno en desarrollo local (en Render se inyectan en el entorno del contenedor)
 if not os.environ.get("RENDER"):
     load_dotenv()
@@ -2243,6 +2248,61 @@ async def gdrive_sync_users_from_cloud():
         except Exception as e:
             print(f"[GDRIVE] Error restaurando usuarios desde Google Drive: {e}")
 
+MUSIC_EXPERIENCE_STORE = (
+    music_experience.MusicExperienceStore(lambda: SQLITE_DB_PATH)
+    if music_experience is not None
+    else None
+)
+_LAST_MUSIC_EXP_DRIVE_SYNC_TS = 0.0
+
+async def gdrive_sync_music_experience_to_cloud(force: bool = False):
+    """Sincroniza listas, favoritos e historial por usuario con Google Drive sin escrituras continuas por segundo."""
+    global _LAST_MUSIC_EXP_DRIVE_SYNC_TS
+    if MUSIC_EXPERIENCE_STORE is None or os.environ.get("RODRIX_DISABLE_GDRIVE_NETWORK") == "1":
+        return
+    now = time.time()
+    if not force and (now - _LAST_MUSIC_EXP_DRIVE_SYNC_TS) < 45.0:
+        return
+    _LAST_MUSIC_EXP_DRIVE_SYNC_TS = now
+    try:
+        token = await gdrive_get_access_token()
+        if not token:
+            return
+        all_users_state = MUSIC_EXPERIENCE_STORE.load_all_users()
+        content_bytes = json.dumps(all_users_state, indent=2, ensure_ascii=False).encode("utf-8")
+        await gdrive_upload_or_update(music_experience.MUSIC_EXPERIENCE_FILE, content_bytes, "application/json", GDRIVE_FOLDER_ID)
+    except Exception as e:
+        print(f"[GDRIVE] Aviso sincronizando Rodrix Music Experience: {sanitize_logs_text(str(e))}")
+
+async def gdrive_sync_music_experience_from_cloud():
+    """Restaura listas, favoritos e historial aislados por usuario desde Google Drive al iniciar."""
+    if MUSIC_EXPERIENCE_STORE is None or os.environ.get("RODRIX_DISABLE_GDRIVE_NETWORK") == "1":
+        return
+    try:
+        token = await gdrive_get_access_token()
+        if not token:
+            return
+        file_info = await gdrive_find_file(music_experience.MUSIC_EXPERIENCE_FILE, GDRIVE_FOLDER_ID, token)
+        if not file_info or not file_info.get("id"):
+            return
+        raw_bytes = await gdrive_download_file_bytes(file_info["id"], token)
+        if not raw_bytes:
+            return
+        parsed = json.loads(raw_bytes.decode("utf-8"))
+        MUSIC_EXPERIENCE_STORE.merge_cloud_snapshot(parsed)
+    except Exception as e:
+        print(f"[GDRIVE] Aviso restaurando Rodrix Music Experience: {sanitize_logs_text(str(e))}")
+
+def _schedule_music_experience_drive_sync(force: bool = False):
+    if MUSIC_EXPERIENCE_STORE is None or os.environ.get("RODRIX_DISABLE_GDRIVE_NETWORK") == "1":
+        return
+    try:
+        loop = asyncio.get_event_loop()
+        if loop.is_running():
+            loop.create_task(gdrive_sync_music_experience_to_cloud(force=force))
+    except Exception:
+        pass
+
 @app.on_event("startup")
 async def startup_event():
     # Registrar el cliente de Google usando client_id con permiso para tu Google Drive (5 TB)
@@ -2272,6 +2332,12 @@ async def startup_event():
         await gdrive_sync_library_from_cloud()
     except Exception as e:
         print(f"[GDRIVE] Aviso en inicio al leer librería desde Google Drive: {e}")
+
+    # 3B. Restaurar listas, favoritos e historial por usuario (Rodrix Music Experience)
+    try:
+        await gdrive_sync_music_experience_from_cloud()
+    except Exception as e:
+        print(f"[GDRIVE] Aviso en inicio al leer Rodrix Music Experience: {e}")
 
     # 4. Restaurar tareas de generación pendientes desde almacenamiento duradero
     try:
@@ -7548,6 +7614,220 @@ async def api_get_library(current_user: str = Depends(get_current_user)):
     task_lyrics_index = _build_reliable_task_lyrics_index()
     enriched_tracks = [_prepare_track_for_library_response(t, task_lyrics_index) for t in library[::-1]]
     return JSONResponse(content={"status": "success", "tracks": enriched_tracks})
+
+
+# ==============================================================================
+# RODRIX MUSIC EXPERIENCE — API AISLADA POR USUARIO (LISTAS, FAVORITOS, HISTORIAL, MEMORIA)
+# ==============================================================================
+
+def _get_accessible_library_tracks_for_user(current_user: str) -> list:
+    """Devuelve las pistas de Biblioteca accesibles por el usuario autenticado (aislamiento estricto)."""
+    norm_user = (current_user or "").strip().lower()
+    library = load_library()
+    if user_has_drive_permission(norm_user, "read"):
+        return library
+    return [
+        t for t in library
+        if isinstance(t, dict) and _normalize_owner_email(t.get("owner_email")) == norm_user
+    ]
+
+def _validate_user_track_ids(current_user: str, track_ids: list) -> tuple[list, list]:
+    """Valida que cada track_id exista y pertenezca a las pistas accesibles por el usuario."""
+    accessible = _get_accessible_library_tracks_for_user(current_user)
+    valid_set = {str(t.get("id")) for t in accessible if isinstance(t, dict) and t.get("id")}
+    cleaned = []
+    seen = set()
+    for raw_id in (track_ids or []):
+        tid = str(raw_id or "").strip()
+        if not tid or tid in seen:
+            continue
+        if tid not in valid_set:
+            raise HTTPException(
+                status_code=403,
+                detail="Pista inexistente o sin autorización de acceso para tu cuenta."
+            )
+        seen.add(tid)
+        cleaned.append(tid)
+    return cleaned, accessible
+
+@app.get("/manifest.webmanifest")
+async def serve_pwa_manifest():
+    manifest = {
+        "name": "Rodrix Music Creator 4.0",
+        "short_name": "Rodrix Music",
+        "description": "Plataforma integral de creación, producción, organización y reproducción musical.",
+        "start_url": "/",
+        "scope": "/",
+        "display": "standalone",
+        "orientation": "any",
+        "background_color": "#0A0B14",
+        "theme_color": "#0A0B14",
+        "lang": "es",
+        "categories": ["music", "entertainment", "utilities"],
+        "icons": [
+            {"src": "/assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
+            {"src": "/assets/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
+        ]
+    }
+    return JSONResponse(
+        content=manifest,
+        media_type="application/manifest+json",
+        headers={"Cache-Control": "public, max-age=3600"}
+    )
+
+@app.get("/api/music-experience/state")
+async def api_get_music_experience_state(current_user: str = Depends(get_current_user)):
+    if MUSIC_EXPERIENCE_STORE is None or music_experience is None:
+        raise HTTPException(status_code=503, detail="Módulo Rodrix Music Experience no disponible.")
+    accessible = _get_accessible_library_tracks_for_user(current_user)
+    raw_state = MUSIC_EXPERIENCE_STORE.get_user_state(current_user)
+    enriched = music_experience.build_enriched_experience_response(raw_state, accessible)
+    return JSONResponse(content={"status": "success", "state": enriched})
+
+@app.post("/api/music-experience/favorites/toggle")
+async def api_toggle_favorite(request: Request, current_user: str = Depends(get_current_user)):
+    if MUSIC_EXPERIENCE_STORE is None or music_experience is None:
+        raise HTTPException(status_code=503, detail="Módulo Rodrix Music Experience no disponible.")
+    data = await request.json()
+    tid = str((data or {}).get("track_id") or "").strip()
+    if not tid:
+        raise HTTPException(status_code=400, detail="track_id requerido.")
+    valid_ids, accessible = _validate_user_track_ids(current_user, [tid])
+    is_fav, updated = MUSIC_EXPERIENCE_STORE.toggle_favorite(current_user, valid_ids[0])
+    _schedule_music_experience_drive_sync(force=False)
+    enriched = music_experience.build_enriched_experience_response(updated, accessible)
+    return JSONResponse(content={"status": "success", "is_favorite": is_fav, "state": enriched})
+
+@app.post("/api/music-experience/playlists")
+async def api_create_playlist(request: Request, current_user: str = Depends(get_current_user)):
+    if MUSIC_EXPERIENCE_STORE is None or music_experience is None:
+        raise HTTPException(status_code=503, detail="Módulo Rodrix Music Experience no disponible.")
+    data = await request.json()
+    name = (data or {}).get("name", "")
+    raw_ids = (data or {}).get("track_ids") or []
+    valid_ids, accessible = _validate_user_track_ids(current_user, raw_ids)
+    try:
+        pl, updated = MUSIC_EXPERIENCE_STORE.create_playlist(current_user, name, valid_ids)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    _schedule_music_experience_drive_sync(force=True)
+    enriched = music_experience.build_enriched_experience_response(updated, accessible)
+    return JSONResponse(content={"status": "success", "playlist": pl, "state": enriched})
+
+@app.put("/api/music-experience/playlists/{playlist_id}")
+async def api_update_playlist(playlist_id: str, request: Request, current_user: str = Depends(get_current_user)):
+    if MUSIC_EXPERIENCE_STORE is None or music_experience is None:
+        raise HTTPException(status_code=503, detail="Módulo Rodrix Music Experience no disponible.")
+    data = await request.json()
+    name = data.get("name") if isinstance(data, dict) and "name" in data else None
+    track_ids = None
+    accessible = _get_accessible_library_tracks_for_user(current_user)
+    if isinstance(data, dict) and "track_ids" in data:
+        track_ids, accessible = _validate_user_track_ids(current_user, data.get("track_ids") or [])
+    try:
+        pl, updated = MUSIC_EXPERIENCE_STORE.update_playlist(
+            current_user, playlist_id, name=name, track_ids=track_ids
+        )
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    _schedule_music_experience_drive_sync(force=True)
+    enriched = music_experience.build_enriched_experience_response(updated, accessible)
+    return JSONResponse(content={"status": "success", "playlist": pl, "state": enriched})
+
+@app.post("/api/music-experience/playlists/{playlist_id}/tracks")
+async def api_add_tracks_to_playlist(playlist_id: str, request: Request, current_user: str = Depends(get_current_user)):
+    if MUSIC_EXPERIENCE_STORE is None or music_experience is None:
+        raise HTTPException(status_code=503, detail="Módulo Rodrix Music Experience no disponible.")
+    data = await request.json()
+    raw_ids = (data or {}).get("track_ids") or []
+    if not raw_ids and (data or {}).get("track_id"):
+        raw_ids = [data.get("track_id")]
+    if not raw_ids:
+        raise HTTPException(status_code=400, detail="Debes indicar al menos una pista.")
+    valid_ids, accessible = _validate_user_track_ids(current_user, raw_ids)
+    try:
+        pl, updated = MUSIC_EXPERIENCE_STORE.add_tracks_to_playlist(current_user, playlist_id, valid_ids)
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    _schedule_music_experience_drive_sync(force=True)
+    enriched = music_experience.build_enriched_experience_response(updated, accessible)
+    return JSONResponse(content={"status": "success", "playlist": pl, "state": enriched})
+
+@app.delete("/api/music-experience/playlists/{playlist_id}/tracks/{track_id}")
+async def api_remove_track_from_playlist(playlist_id: str, track_id: str, current_user: str = Depends(get_current_user)):
+    if MUSIC_EXPERIENCE_STORE is None or music_experience is None:
+        raise HTTPException(status_code=503, detail="Módulo Rodrix Music Experience no disponible.")
+    accessible = _get_accessible_library_tracks_for_user(current_user)
+    try:
+        pl, updated = MUSIC_EXPERIENCE_STORE.remove_track_from_playlist(current_user, playlist_id, track_id)
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    _schedule_music_experience_drive_sync(force=True)
+    enriched = music_experience.build_enriched_experience_response(updated, accessible)
+    return JSONResponse(content={"status": "success", "playlist": pl, "state": enriched})
+
+@app.delete("/api/music-experience/playlists/{playlist_id}")
+async def api_delete_playlist(playlist_id: str, current_user: str = Depends(get_current_user)):
+    """Elimina únicamente la lista (referencias); jamás borra pistas de Biblioteca ni archivos de Drive."""
+    if MUSIC_EXPERIENCE_STORE is None or music_experience is None:
+        raise HTTPException(status_code=503, detail="Módulo Rodrix Music Experience no disponible.")
+    accessible = _get_accessible_library_tracks_for_user(current_user)
+    try:
+        updated = MUSIC_EXPERIENCE_STORE.delete_playlist(current_user, playlist_id)
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    _schedule_music_experience_drive_sync(force=True)
+    enriched = music_experience.build_enriched_experience_response(updated, accessible)
+    return JSONResponse(content={"status": "success", "state": enriched})
+
+@app.post("/api/music-experience/history")
+async def api_record_playback_history(request: Request, current_user: str = Depends(get_current_user)):
+    if MUSIC_EXPERIENCE_STORE is None or music_experience is None:
+        raise HTTPException(status_code=503, detail="Módulo Rodrix Music Experience no disponible.")
+    data = await request.json()
+    tid = str((data or {}).get("track_id") or "").strip()
+    if not tid:
+        raise HTTPException(status_code=400, detail="track_id requerido.")
+    pos = float((data or {}).get("position_sec") or 0.0)
+    valid_ids, accessible = _validate_user_track_ids(current_user, [tid])
+    updated = MUSIC_EXPERIENCE_STORE.record_history(current_user, valid_ids[0], pos)
+    _schedule_music_experience_drive_sync(force=False)
+    enriched = music_experience.build_enriched_experience_response(updated, accessible)
+    return JSONResponse(content={"status": "success", "state": enriched})
+
+@app.delete("/api/music-experience/history")
+async def api_clear_playback_history(current_user: str = Depends(get_current_user)):
+    """Limpia únicamente el historial privado del usuario; jamás elimina archivos de audio."""
+    if MUSIC_EXPERIENCE_STORE is None or music_experience is None:
+        raise HTTPException(status_code=503, detail="Módulo Rodrix Music Experience no disponible.")
+    accessible = _get_accessible_library_tracks_for_user(current_user)
+    updated = MUSIC_EXPERIENCE_STORE.clear_history(current_user)
+    _schedule_music_experience_drive_sync(force=True)
+    enriched = music_experience.build_enriched_experience_response(updated, accessible)
+    return JSONResponse(content={"status": "success", "state": enriched})
+
+@app.put("/api/music-experience/playback-state")
+@app.post("/api/music-experience/playback-state")
+async def api_save_playback_state(request: Request, current_user: str = Depends(get_current_user)):
+    """Guarda memoria de reproducción en SQLite local sin escrituras permanentes a Drive por cada tick."""
+    if MUSIC_EXPERIENCE_STORE is None or music_experience is None:
+        raise HTTPException(status_code=503, detail="Módulo Rodrix Music Experience no disponible.")
+    try:
+        raw_body = await request.body()
+        data = json.loads(raw_body.decode("utf-8")) if raw_body else {}
+    except Exception:
+        raise HTTPException(status_code=400, detail="JSON inválido.")
+    accessible = _get_accessible_library_tracks_for_user(current_user)
+    valid_set = {str(t.get("id")) for t in accessible if isinstance(t, dict) and t.get("id")}
+    safe_payload = dict(data) if isinstance(data, dict) else {}
+    if safe_payload.get("track_id") and str(safe_payload["track_id"]) not in valid_set:
+        safe_payload["track_id"] = None
+    if isinstance(safe_payload.get("queue_ids"), list):
+        safe_payload["queue_ids"] = [str(x) for x in safe_payload["queue_ids"] if str(x) in valid_set]
+    updated = MUSIC_EXPERIENCE_STORE.save_playback_state(current_user, safe_payload)
+    return JSONResponse(content={"status": "success", "playback_state": updated["playback_state"]})
 
 def _get_gdrive_verified_token_state(token_value: Optional[str], tokens_data: Optional[dict] = None) -> dict:
     tokens_data = tokens_data if isinstance(tokens_data, dict) else load_gdrive_tokens()
