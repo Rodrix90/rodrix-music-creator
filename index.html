@@ -6517,8 +6517,26 @@ document.querySelectorAll('input[name="prayer_piano_type"]').forEach(radio => {
 const CHROMATIC_SHARP = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const CHROMATIC_FLAT  = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
 
+const NOTE_TO_SEMITONE = {
+  'C': 0, 'B#': 0, 'Dbb': 0,
+  'C#': 1, 'Db': 1,
+  'D': 2, 'C##': 2, 'Ebb': 2,
+  'D#': 3, 'Eb': 3,
+  'E': 4, 'Fb': 4, 'D##': 4,
+  'F': 5, 'E#': 5, 'Gbb': 5,
+  'F#': 6, 'Gb': 6,
+  'G': 7, 'F##': 7, 'Abb': 7,
+  'G#': 8, 'Ab': 8,
+  'A': 9, 'G##': 9, 'Bbb': 9,
+  'A#': 10, 'Bb': 10,
+  'B': 11, 'Cb': 11, 'A##': 11
+};
+
+const MAJOR_SCALE_OFFSETS = { 0: 'maj', 2: 'min', 4: 'min', 5: 'maj', 7: 'dom', 9: 'min', 11: 'dim' };
+const MINOR_SCALE_OFFSETS = { 0: 'min', 2: 'dim', 3: 'maj', 5: 'min', 7: 'min', 8: 'maj', 10: 'maj' };
+
 const LATIN_MAP = {
-  'do': 'C', 're': 'D', 'mi': 'E', 'fa': 'F', 'sol': 'G', 'la': 'A', 'si': 'B'
+  'sol': 'G', 'do': 'C', 're': 'D', 'mi': 'E', 'fa': 'F', 'la': 'A', 'si': 'B'
 };
 
 const NOTE_SPANISH_NAMES = {
@@ -6527,216 +6545,1078 @@ const NOTE_SPANISH_NAMES = {
   'E': 'Mi Mayor', 'F': 'Fa Mayor', 'F#': 'Fa# Mayor', 'Gb': 'Sol♭ Mayor',
   'G': 'Sol Mayor', 'G#': 'Sol# Mayor', 'Ab': 'La♭ Mayor',
   'A': 'La Mayor', 'A#': 'La# Mayor', 'Bb': 'Si♭ Mayor', 'B': 'Si Mayor',
-  'Cm': 'Do menor', 'C#m': 'Do# menor', 'Dm': 'Re menor', 'D#m': 'Re# menor', 'Ebm': 'Mi♭ menor',
-  'Em': 'Mi menor', 'Fm': 'Fa menor', 'F#m': 'Fa# menor', 'Gm': 'Sol menor', 'G#m': 'Sol# menor',
+  'Cm': 'Do menor', 'C#m': 'Do# menor', 'Dbm': 'Re♭ menor',
+  'Dm': 'Re menor', 'D#m': 'Re# menor', 'Ebm': 'Mi♭ menor',
+  'Em': 'Mi menor', 'Fm': 'Fa menor', 'F#m': 'Fa# menor', 'Gbm': 'Sol♭ menor',
+  'Gm': 'Sol menor', 'G#m': 'Sol# menor', 'Abm': 'La♭ menor',
   'Am': 'La menor', 'A#m': 'La# menor', 'Bbm': 'Si♭ menor', 'Bm': 'Si menor'
 };
 
-function normalizeChordToken(token) {
-  let t = (token || '').trim();
-  t = t.replace(/^[(\[{]+|[)\]},;:]+$/g, '');
+const _AMBIGUOUS_BARE_LATIN = new Set(['do', 're', 'mi', 'fa', 'sol', 'la', 'si']);
+const _AMBIGUOUS_BARE_ANGLO = new Set(['A', 'Am']);
 
-  for (const [lat, ang] of Object.entries(LATIN_MAP)) {
-    const reg = new RegExp('^' + lat + '([#b]?)(.*)$', 'i');
-    if (reg.test(t)) {
-      t = t.replace(reg, (match, acc, rest) => ang + (acc || '') + (rest || ''));
-      break;
-    }
-  }
-  if (t.includes('/')) {
-    const parts = t.split('/');
-    let slash = parts[1];
-    for (const [lat, ang] of Object.entries(LATIN_MAP)) {
-      const reg = new RegExp('^' + lat + '([#b]?)(.*)$', 'i');
-      if (reg.test(slash)) {
-        slash = slash.replace(reg, (match, acc, rest) => ang + (acc || '') + (rest || ''));
-        break;
-      }
-    }
-    t = parts[0] + '/' + slash;
-  }
-  return t;
+const _ALT_TENSION_ATOM_SRC =
+  '(?:alt|sus[24]?|add(?:[#b+-]?(?:2|4|6|9|11|13))|(?:no|omit)[35]|[#b+-](?:5|6|9|11|13)|(?:maj|min|M|m)(?:7|9|11|13)?|6\\/9|69)';
+const _PAREN_MODIFIER_SRC =
+  '\\((?:(?:alt|sus[24]?|add[#b+-]?(?:2|4|6|9|11|13)|(?:no|omit)[35]|maj(?:7|9|11|13)?|M(?:7|9|11|13)?|[#b+-]?(?:2|4|5|6|7|9|11|13))' +
+  '(?:[\\s,/]+(?:alt|sus[24]?|add[#b+-]?(?:2|4|6|9|11|13)|(?:no|omit)[35]|maj(?:7|9|11|13)?|M(?:7|9|11|13)?|[#b+-]?(?:2|4|5|6|7|9|11|13)))*)\\)';
+const _SUFFIX_VALIDATOR_RE = new RegExp(
+  '^(?:(?:maj|ma(?=7|9|11|13)|min|mi(?=7|9|11|13)|dim|dism|dis(?=7)|aug|aum|m7b5|m|M|-|\\+|°|ø|o(?=7|$))?' +
+  '(?:(?:maj|M)(?:7|9|11|13)|6\\/9|69|13|11|9|7|6|5|4|2)?' +
+  '(?:' + _ALT_TENSION_ATOM_SRC + '|' + _PAREN_MODIFIER_SRC + ')*)$'
+);
+
+const _CHORD_LINE_FILLER_RE = /^(?:\|+|:?\|\|:?|\/\/+|\/|[-–—]+|→|->|=>|•|·|\.{2,}|%|~|x\d+|\d+x|\(x\d+\)|\(\d+x\)|N\.?C\.?|hold|ring|stop|,|;)$/i;
+const _TAB_LINE_RE = /^\s*[eBGDAEebgda][#b]?\s*\|[-0-9hHpPbBrRsS\/\\~xXvV^()\s|]+\|?\s*$/;
+
+const _SECTION_KEYWORDS_SRC =
+  'pre[\\s-]*chorus|pre[\\s-]*coro|precoro|pre[\\s-]*estribillo|' +
+  'post[\\s-]*chorus|post[\\s-]*coro|' +
+  'final\\s+chorus|coro\\s+final|' +
+  'guitar\\s+solo|piano\\s+solo|bass\\s+solo|drum\\s+solo|sax\\s+solo|instrumental\\s+solo|' +
+  'fade[\\s-]*out|fadeout|' +
+  'intro(?:ducci[oó]n)?|verse|verso|estrofa|chorus|coro|estribillo|refrain|refr[aá]n|' +
+  'bridge|puente|solo|instrumental|interlude|interludio|outro|salida|coda|tag|vamp|ending|final|break|turnaround';
+const _SECTION_LINE_RE = new RegExp(
+  '^(\\[)?\\s*((?:' + _SECTION_KEYWORDS_SRC + ')(?:\\s*(?:\\d+|[IVX]{1,3}|[A-B](?=\\b)|final|ac[uú]stic[oa]|suave|instrumental))?)\\s*(\\])?\\s*(:)?(.*)$',
+  'i'
+);
+
+const _FADE_CUE_RE = /^(?:(\d+)\s*-?\s*(?:sec(?:ond)?s?|seg(?:undo)?s?)\s+fade\s*(out|in)|fade\s*(out|in)(?:\s*(?:over|en|for)?\s*(\d+)\s*-?\s*(?:sec(?:ond)?s?|seg(?:undo)?s?))?|(slow|gradual|soft|long|quick|suave|lento)\s+fade\s*(out|in)|desvanecer(?:\s+en\s+(\d+)\s*(?:seg(?:undo)?s?|s))?)$/i;
+const _PRODUCTION_CUE_RE = /^(?:\d+\s*-?\s*(?:sec(?:ond)?s?|seg(?:undo)?s?)\s+fade\s*(?:out|in)|fade\s*(?:out|in)(?:\s+(?:over|en|for)?\s*\d+\s*-?\s*(?:sec(?:ond)?s?|seg(?:undo)?s?))?|(?:slow|gradual|soft|long|quick|suave|lento)\s+fade\s*(?:out|in)|desvanecer(?:\s+en\s+\d+\s*(?:seg(?:undo)?s?|s))?|ritardando|rit\.?|rallentando|rall\.?|accelerando|crescendo|decrescendo|diminuendo|a\s*cappella|acapella|(?:instrumental|guitar|piano|bass|drum|synth|organ|strings?)\s+(?:break|solo|intro|outro|interlude|fill|swell)|(?:solo\s+(?:de\s+)?(?:guitarra|piano|bajo|bater[ií]a|voz|teclado))|(?:soft|gentle|quiet|loud|heavy|intimate|whispered|spoken|susurrado|suave|fuerte)(?:\s+(?:piano|guitar|vocals?|voice|ending|dynamics?|build))?|(?:build[\s-]*up|big\s+finish|final\s+(?:suave|potente|en\s+calma)|corte\s+seco|hard\s+stop|full\s+stop|stop|pause|pausa|silencio)|(?:full\s+band\s+enters?|drums?\s+enter|band\s+drops?\s+out|entra\s+(?:banda|bater[ií]a|coro)|baja\s+intensidad|sube\s+intensidad|sin\s+bater[ií]a)|(?:repeat(?:\s+\d*x|\s+x?\d+)?|repetir(?:\s+x?\d+)?|x\d+|\d+x|bis))$/i;
+
+function _normalizeUnicodeMusic(text) {
+  return String(text || '')
+    .replace(/♯/g, '#')
+    .replace(/♭/g, 'b')
+    .replace(/𝄪/g, '##')
+    .replace(/𝄫/g, 'bb')
+    .replace(/[−–—]/g, '-')
+    .replace(/[Δ△]/g, 'maj')
+    .replace(/＋/g, '+')
+    .replace(/º/g, '°')
+    .replace(/Ø/g, 'ø');
 }
 
-function isChordToken(token) {
-  const norm = normalizeChordToken(token);
-  return /^([A-G][b#]?)(maj7|maj9|maj|min|m7b5|m7|m9|m|sus2|sus4|sus|dim|aug|add9|add2|6|7|9|11|13)?(?:\/([A-G][b#]?))?$/i.test(norm);
+function _stripMarkdownInline(text, preserveWidth = false) {
+  const s = String(text || '');
+  if (!s) return '';
+  if (preserveWidth) {
+    return s
+      .replace(/(\*\*|__|~~|`)/g, m => ' '.repeat(m.length))
+      .replace(/(^|[^\w])[*_](?=\S)/g, '$1 ')
+      .replace(/(?<=\S)[*_](?=[^\w]|$)/g, ' ');
+  }
+  return s
+    .replace(/(\*\*|__|~~|`)/g, '')
+    .replace(/(^|[^\w])[*_](?=\S)/g, '$1')
+    .replace(/(?<=\S)[*_](?=[^\w]|$)/g, '');
+}
+
+function _stripMarkdownLinePrefix(line, preserveWidth = false) {
+  const m = String(line || '').match(/^(\s*(?:>+\s*|#{1,6}\s+))/);
+  if (!m) return line;
+  const prefix = m[1];
+  const rest = line.slice(prefix.length);
+  return preserveWidth ? (' '.repeat(prefix.length) + rest) : rest;
+}
+
+function _parseBassNote(rawBass, allowLowercase = false) {
+  const b = _normalizeUnicodeMusic(rawBass || '').trim();
+  if (!b) return null;
+  const mLat = allowLowercase
+    ? b.match(/^(sol|do|re|mi|fa|la|si)(##|bb|[#b])?$/i)
+    : b.match(/^(Sol|Do|Re|Mi|Fa|La|Si|SOL|DO|RE|MI|FA|LA|SI)(##|bb|[#b])?$/);
+  if (mLat) return LATIN_MAP[mLat[1].toLowerCase()] + (mLat[2] || '');
+  const mAng = allowLowercase
+    ? b.match(/^([A-Ga-g])(##|bb|[#b])?$/)
+    : b.match(/^([A-G])(##|bb|[#b])?$/);
+  if (mAng) return mAng[1].toUpperCase() + (mAng[2] || '');
+  return null;
+}
+
+function _splitTopLevelSlash(token) {
+  let depth = 0;
+  let slashIdx = -1;
+  for (let i = 0; i < token.length; i++) {
+    const ch = token[i];
+    if (ch === '(') depth++;
+    else if (ch === ')') depth = Math.max(0, depth - 1);
+    else if (ch === '/' && depth === 0) {
+      if (i > 0 && token[i - 1] === '6' && i + 1 < token.length && token[i + 1] === '9') continue;
+      slashIdx = i;
+    }
+  }
+  if (slashIdx === -1) return [token, null];
+  return [token.slice(0, slashIdx), token.slice(slashIdx + 1)];
+}
+
+function _normalizeQualitySuffix(rawSuffix, isLatin) {
+  let s = rawSuffix || '';
+  if (!s) return '';
+  s = s.replace(/^ø7?$/, 'm7b5').replace(/ø7/g, 'm7b5').replace(/ø/g, 'm7b5');
+  s = s.replace(/°/g, 'dim');
+  s = s.replace(/^dism/i, 'dim').replace(/^dis(?=7)/i, 'dim').replace(/^aum/i, 'aug');
+  s = s.replace(/^ma(?=7|9|11|13)/, 'maj').replace(/^mi(?=7|9|11|13)/, 'm');
+  if (s === 'M') return '';
+  s = s.replace(/^M(7|9|11|13)/, 'maj$1');
+  s = s.replace(/^min(?=\d|$|\(|[#b+-])/, 'm');
+  if (s.startsWith('-')) s = 'm' + s.slice(1);
+  if (s === 'o7') s = 'dim7';
+  else if (s === 'o' && !isLatin) s = 'dim';
+  return s;
+}
+
+function parseChordToken(token, allowLowercaseLatin = false) {
+  if (!token) return null;
+  let cleaned = _stripMarkdownInline(String(token).trim());
+  cleaned = cleaned.replace(/^[\[\]{},;:|•·]+/, '').replace(/[\[\]{},;:|•·\.]+$/, '');
+  while (cleaned.startsWith('(') && cleaned.endsWith(')')) {
+    let depth = 0;
+    let wrapsAll = true;
+    for (let i = 0; i < cleaned.length; i++) {
+      if (cleaned[i] === '(') depth++;
+      else if (cleaned[i] === ')') {
+        depth--;
+        if (depth === 0 && i < cleaned.length - 1) { wrapsAll = false; break; }
+      }
+    }
+    if (wrapsAll && depth === 0) cleaned = cleaned.slice(1, -1).trim();
+    else break;
+  }
+  cleaned = _normalizeUnicodeMusic(cleaned).trim();
+  if (!cleaned || cleaned.length > 28) return null;
+
+  let depth = 0;
+  for (let i = 0; i < cleaned.length; i++) {
+    if (cleaned[i] === '(') depth++;
+    else if (cleaned[i] === ')') { depth--; if (depth < 0) return null; }
+  }
+  if (depth !== 0) return null;
+
+  const [body, rawBass] = _splitTopLevelSlash(cleaned);
+  if (!body) return null;
+
+  let bassNote = null;
+  if (rawBass !== null) {
+    bassNote = _parseBassNote(rawBass, allowLowercaseLatin);
+    if (!bassNote) return null;
+  }
+
+  let root = null;
+  let suffixRaw = '';
+  let isLatin = false;
+  let wasLowercaseBare = false;
+
+  const mLatCap = body.match(/^(Sol|Do|Re|Mi|Fa|La|Si|SOL|DO|RE|MI|FA|LA|SI)(##|bb|[#b])?(.*)$/);
+  const mLatCi = body.match(/^(sol|do|re|mi|fa|la|si)(##|bb|[#b])?(.*)$/i);
+  if (mLatCap) {
+    isLatin = true;
+    root = LATIN_MAP[mLatCap[1].toLowerCase()] + (mLatCap[2] || '');
+    suffixRaw = mLatCap[3] || '';
+  } else if (mLatCi) {
+    const acc = mLatCi[2] || '';
+    const rest = mLatCi[3] || '';
+    if (acc || rest || bassNote || allowLowercaseLatin) {
+      isLatin = true;
+      root = LATIN_MAP[mLatCi[1].toLowerCase()] + acc;
+      suffixRaw = rest;
+      if (!acc && !rest && !bassNote) wasLowercaseBare = true;
+    }
+  }
+
+  if (isLatin && suffixRaw.toLowerCase() === 'o') return null;
+
+  const validateSuffix = (suf, latFlag) => {
+    if (suf === '') return '';
+    if (!_SUFFIX_VALIDATOR_RE.test(suf)) return null;
+    return _normalizeQualitySuffix(suf, latFlag);
+  };
+
+  let normSuffix = null;
+  if (root !== null) {
+    normSuffix = validateSuffix(suffixRaw, true);
+    if (normSuffix === null) {
+      root = null;
+      isLatin = false;
+    }
+  }
+
+  if (root === null) {
+    const mAng = body.match(/^([A-G])(##|bb|[#b])?(.*)$/);
+    if (mAng) {
+      const candNorm = validateSuffix(mAng[3] || '', false);
+      if (candNorm !== null) {
+        root = mAng[1] + (mAng[2] || '');
+        suffixRaw = mAng[3] || '';
+        normSuffix = candNorm;
+      }
+    } else {
+      const mAngLow = body.match(/^([A-Ga-g])(##|bb|[#b])?(.*)$/);
+      if (mAngLow) {
+        const acc = mAngLow[2] || '';
+        const suf = mAngLow[3] || '';
+        const hasUnmistakable = Boolean(acc || bassNote || /(?:maj|dim|aug|sus|add|alt|\d|[#b+°ø])/i.test(suf));
+        if (hasUnmistakable) {
+          const candNorm = validateSuffix(suf, false);
+          if (candNorm !== null) {
+            root = mAngLow[1].toUpperCase() + acc;
+            suffixRaw = suf;
+            normSuffix = candNorm;
+          }
+        }
+      }
+    }
+  }
+
+  if (root === null || normSuffix === null) return null;
+  if (wasLowercaseBare && !allowLowercaseLatin) return null;
+
+  const canonical = `${root}${normSuffix}${bassNote ? '/' + bassNote : ''}`;
+  const isMinor = /^m(?!aj)/.test(normSuffix) && !normSuffix.startsWith('m7b5');
+  const isDimOrHalfDim = /dim|m7b5|b5/i.test(normSuffix);
+  const hasExtension = /(?:maj|sus|add|6|7|9|11|13|2|4|dim7)/i.test(normSuffix);
+  const hasAlteration = /(?:[#b+-](?:5|9|11|13)|alt|dim|aug|\+)/i.test(normSuffix);
+  const hasSlash = bassNote !== null;
+
+  const isAmbiguousBare =
+    !hasSlash && !hasExtension && !hasAlteration && root.length === 1 && (
+      (isLatin && _AMBIGUOUS_BARE_LATIN.has(body.toLowerCase())) ||
+      (!isLatin && _AMBIGUOUS_BARE_ANGLO.has(body))
+    );
+
+  let qualityClass = 'maj';
+  if (isDimOrHalfDim) qualityClass = 'dim';
+  else if (isMinor) qualityClass = 'min';
+  else if (/^(?:7|9|11|13)/.test(normSuffix) && !normSuffix.startsWith('maj')) qualityClass = 'dom';
+
+  return {
+    raw: token,
+    canonical,
+    root,
+    suffix: normSuffix,
+    slash: bassNote,
+    isLatin,
+    qualityClass,
+    isMinor,
+    hasExtension,
+    hasAlteration,
+    hasSlash,
+    isAmbiguousBare
+  };
+}
+
+function normalizeChordToken(token) {
+  const p = parseChordToken(token, true);
+  return p ? p.canonical : String(token || '').trim();
+}
+
+function isChordToken(token, allowLowercaseLatin = false) {
+  return parseChordToken(token, allowLowercaseLatin) !== null;
+}
+
+function _shiftNoteSemitones(note, semitones) {
+  const n = _normalizeUnicodeMusic(note);
+  const useFlat = n.includes('b');
+  const idx = NOTE_TO_SEMITONE[n];
+  if (idx === undefined) return note;
+  let newIdx = (idx + semitones) % 12;
+  if (newIdx < 0) newIdx += 12;
+  return useFlat ? CHROMATIC_FLAT[newIdx] : CHROMATIC_SHARP[newIdx];
 }
 
 function transposeSingleChord(token, semitones) {
-  const norm = normalizeChordToken(token);
-  const m = norm.match(/^([A-G][b#]?)(maj7|maj9|maj|min|m7b5|m7|m9|m|sus2|sus4|sus|dim|aug|add9|add2|6|7|9|11|13)?(?:\/([A-G][b#]?))?$/i);
-  if (!m) return token;
+  const p = parseChordToken(token, true);
+  if (!p) return token;
+  const newRoot = _shiftNoteSemitones(p.root, semitones);
+  const newSlash = p.slash ? '/' + _shiftNoteSemitones(p.slash, semitones) : '';
+  return newRoot + p.suffix + newSlash;
+}
 
-  const root = m[1].toUpperCase();
-  const quality = m[2] || '';
-  const slash = m[3] ? m[3].toUpperCase() : null;
-
-  function shiftNote(note) {
-    let idx = CHROMATIC_SHARP.indexOf(note);
-    let useFlat = false;
-    if (idx === -1) {
-      idx = CHROMATIC_FLAT.indexOf(note);
-      useFlat = true;
+function _splitChordSequenceStr(seq) {
+  const s = _normalizeUnicodeMusic(_stripMarkdownInline(seq || '')).trim();
+  if (!s) return [];
+  const tokens = [];
+  let buf = '';
+  let depth = 0;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (ch === '(') { depth++; buf += ch; continue; }
+    if (ch === ')') { depth = Math.max(0, depth - 1); buf += ch; continue; }
+    if (depth === 0) {
+      if (' \t,|;•·→'.includes(ch)) {
+        if (buf) { tokens.push(buf); buf = ''; }
+        continue;
+      }
+      const two = s.slice(i, i + 2);
+      if (two === '->' || two === '=>') {
+        if (buf) { tokens.push(buf); buf = ''; }
+        i++;
+        continue;
+      }
+      if (ch === '/' && i > 0 && /\s/.test(s[i - 1]) && i + 1 < s.length && /\s/.test(s[i + 1])) {
+        if (buf) { tokens.push(buf); buf = ''; }
+        continue;
+      }
+      if (ch === '-' && buf) {
+        const rest = s.slice(i + 1);
+        if (/^(?:[A-G]|(?:Sol|Do|Re|Mi|Fa|La|Si)\b|(?:Sol|Do|Re|Mi|Fa|La|Si)(?:[#b]|maj|min|dim|aug|sus|add|m|\d|\/))/.test(rest)) {
+          tokens.push(buf);
+          buf = '';
+          continue;
+        }
+      }
     }
-    if (idx === -1) return note;
-    let newIdx = (idx + semitones) % 12;
-    if (newIdx < 0) newIdx += 12;
-    return (useFlat && CHROMATIC_FLAT[newIdx] !== CHROMATIC_SHARP[newIdx]) ? CHROMATIC_FLAT[newIdx] : CHROMATIC_SHARP[newIdx];
+    buf += ch;
+  }
+  if (buf) tokens.push(buf);
+  return tokens.filter(t => t && !_CHORD_LINE_FILLER_RE.test(t));
+}
+
+function _normalizeProductionCue(text) {
+  const cleaned = _stripMarkdownInline(text || '').replace(/^[\s()\[\]{}:;.,]+|[\s()\[\]{}:;.,]+$/g, '');
+  if (!cleaned) return null;
+  const mf = cleaned.match(_FADE_CUE_RE);
+  if (mf) {
+    const sec = mf[1] || mf[4] || mf[7];
+    const dir = (mf[2] || mf[3] || mf[6] || 'out').toLowerCase();
+    const mod = (mf[5] || '').toLowerCase();
+    if (sec) return `${sec}-second fade ${dir}`;
+    if (mod === 'slow' || mod === 'lento' || mod === 'gradual') return `gradual fade ${dir}`;
+    if (mod === 'soft' || mod === 'suave') return `soft fade ${dir}`;
+    return `fade ${dir}`;
+  }
+  if (_PRODUCTION_CUE_RE.test(cleaned)) {
+    if (/^(?:x\d+|\d+x|repeat(?:\s+x?\d+)?|repetir(?:\s+x?\d+)?|bis)$/i.test(cleaned)) return '';
+    return cleaned.replace(/\s+/g, ' ').trim();
+  }
+  return null;
+}
+
+function _normalizeSectionLabel(rawLabel) {
+  const s = String(rawLabel || '').replace(/\s+/g, ' ').trim();
+  const low = s.toLowerCase();
+  const mNum = s.match(/\s+(\d+|[IVX]{1,3}|[A-B]|final|ac[uú]stic[oa]|suave|instrumental)$/i);
+  let suffix = '';
+  let basePart = low;
+  if (mNum) {
+    const rawSuf = mNum[1];
+    basePart = low.slice(0, mNum.index).trim();
+    if (rawSuf.toLowerCase() === 'final') suffix = ' Final';
+    else suffix = ' ' + (rawSuf.length <= 3 && !/^\d+$/.test(rawSuf) ? rawSuf.toUpperCase() : rawSuf);
+  }
+  if (low.includes('fade')) return ['Fade Out', 'Fade Out'];
+  if (basePart.includes('pre') && (basePart.includes('coro') || basePart.includes('chorus') || basePart.includes('estribillo'))) {
+    return [`Pre-Chorus${suffix}`, 'Pre-Chorus'];
+  }
+  if (basePart.includes('post') && (basePart.includes('coro') || basePart.includes('chorus'))) {
+    return [`Post-Chorus${suffix}`, 'Post-Chorus'];
+  }
+  if (basePart.includes('intro')) return [`Intro${suffix}`, 'Intro'];
+  if (basePart.includes('coro') || basePart.includes('chorus') || basePart.includes('estribillo') || basePart.includes('refrain')) {
+    if (basePart.includes('final') && !suffix) return ['Final Chorus', 'Chorus'];
+    return [`Chorus${suffix}`, 'Chorus'];
+  }
+  if (basePart.includes('puente') || basePart.includes('bridge')) return [`Bridge${suffix}`, 'Bridge'];
+  if (basePart.includes('solo')) {
+    if (basePart.includes('guitar')) return [`Guitar Solo${suffix}`, 'Solo'];
+    if (basePart.includes('piano')) return [`Piano Solo${suffix}`, 'Solo'];
+    return [`Solo${suffix}`, 'Solo'];
+  }
+  if (basePart.includes('interlud')) return [`Interlude${suffix}`, 'Interlude'];
+  if (basePart.includes('instrumental') || basePart.includes('break') || basePart.includes('turnaround')) {
+    return [`Instrumental${suffix}`, 'Instrumental'];
+  }
+  if (basePart.includes('outro') || basePart.includes('salida') || basePart.includes('ending') || basePart === 'final') {
+    return [`Outro${suffix}`, 'Outro'];
+  }
+  if (basePart.includes('coda')) return [`Coda${suffix}`, 'Coda'];
+  if (basePart.includes('tag') || basePart.includes('vamp') || basePart.includes('refrán') || basePart.includes('refran')) {
+    return [`Tag${suffix}`, 'Tag'];
+  }
+  return [`Verse${suffix}`, 'Verse'];
+}
+
+function _findTopLevelDelimitedGroups(line) {
+  const groups = [];
+  let i = 0;
+  const n = line.length;
+  while (i < n) {
+    const ch = line[i];
+    if (ch === '(' || ch === '[') {
+      const closeCh = ch === '(' ? ')' : ']';
+      let depth = 1;
+      let j = i + 1;
+      while (j < n && depth > 0) {
+        if (line[j] === ch) depth++;
+        else if (line[j] === closeCh) depth--;
+        j++;
+      }
+      if (depth === 0) {
+        groups.push({ start: i, end: j, open: ch, close: closeCh, inner: line.slice(i + 1, j - 1), full: line.slice(i, j) });
+        i = j;
+        continue;
+      }
+    }
+    i++;
+  }
+  return groups;
+}
+
+function _extractChordsFromGroup(inner, allowLowercaseLatin = false) {
+  const tokens = _splitChordSequenceStr(inner);
+  if (!tokens.length) return null;
+  const parsed = [];
+  for (const tok of tokens) {
+    const p = parseChordToken(tok, allowLowercaseLatin);
+    if (!p) return null;
+    parsed.push(p);
+  }
+  if (parsed.length === 1 && parsed[0].isAmbiguousBare && !allowLowercaseLatin) return null;
+  return parsed;
+}
+
+function _classifyChordOnlyLine(rawLine) {
+  const noPrefix = _stripMarkdownLinePrefix(rawLine, true);
+  const aligned = _stripMarkdownInline(noPrefix, true);
+  if (!aligned.trim()) return null;
+
+  const rawSpans = [];
+  const reTok = /\S+/g;
+  let m;
+  while ((m = reTok.exec(aligned)) !== null) {
+    rawSpans.push([m.index, m[0]]);
+  }
+  if (!rawSpans.length) return null;
+
+  const expanded = [];
+  for (const [col, tok] of rawSpans) {
+    if (_CHORD_LINE_FILLER_RE.test(tok)) continue;
+    const subToks = _splitChordSequenceStr(tok);
+    if (subToks.length > 1) {
+      let cursor = col;
+      for (const st of subToks) {
+        const pos = tok.indexOf(st, Math.max(0, cursor - col));
+        const realCol = col + (pos >= 0 ? pos : 0);
+        expanded.push([realCol, st]);
+        cursor = realCol + st.length;
+      }
+    } else if (subToks.length === 1) {
+      expanded.push([col, subToks[0]]);
+    }
+  }
+  if (!expanded.length) return null;
+
+  const parsedChords = [];
+  const nonChords = [];
+  for (const [col, tok] of expanded) {
+    const p = parseChordToken(tok, false);
+    if (p) parsedChords.push({ ...p, col });
+    else nonChords.push(tok);
+  }
+  if (!parsedChords.length) return null;
+
+  const ratio = parsedChords.length / expanded.length;
+  if (nonChords.length > 0) {
+    if (!(parsedChords.length >= 2 && ratio >= 0.75 && nonChords.every(nc => nc.length <= 5))) return null;
+  }
+  if (parsedChords.length === 1 && parsedChords[0].isAmbiguousBare) {
+    parsedChords[0]._tentativeSingleAmbiguous = true;
+  }
+  return parsedChords;
+}
+
+function _mapColumnToLyricWord(lyricLine, col) {
+  if (!lyricLine) return '';
+  const words = [];
+  const reW = /\S+/g;
+  let m;
+  while ((m = reW.exec(lyricLine)) !== null) {
+    words.push([m.index, m.index + m[0].length, m[0]]);
+  }
+  if (!words.length) return '';
+  for (const [st, en, w] of words) {
+    if (st <= col && col <= en) return w;
+  }
+  for (const [st, , w] of words) {
+    if (st >= col) return w;
+  }
+  return words[words.length - 1][2];
+}
+
+function detectMusicalKey(parsedChords) {
+  if (!parsedChords || !parsedChords.length) return ['', ''];
+  const items = [];
+  for (const p of parsedChords) {
+    const semi = NOTE_TO_SEMITONE[p.root];
+    if (semi !== undefined) items.push([semi, p.qualityClass, p.root]);
+  }
+  if (!items.length) return ['', ''];
+
+  const hasFlats = items.some(x => x[2].includes('b'));
+  const [firstSemi, firstQ, firstRoot] = items[0];
+  const [lastSemi, lastQ] = items[items.length - 1];
+
+  let bestScore = -1e9;
+  let bestSemi = firstSemi;
+  let bestMode = firstQ === 'min' ? 'Minor' : 'Major';
+
+  for (let tonic = 0; tonic < 12; tonic++) {
+    for (const [modeName, scaleMap] of [['Major', MAJOR_SCALE_OFFSETS], ['Minor', MINOR_SCALE_OFFSETS]]) {
+      let score = 0;
+      for (let idx = 0; idx < items.length; idx++) {
+        const [semi, qclass] = items[idx];
+        const rel = (semi - tonic + 12) % 12;
+        const expected = scaleMap[rel];
+        if (expected !== undefined) {
+          score += 2.0;
+          if (
+            expected === qclass ||
+            (expected === 'dom' && (qclass === 'maj' || qclass === 'dom')) ||
+            (modeName === 'Minor' && rel === 7 && (qclass === 'dom' || qclass === 'maj')) ||
+            (modeName === 'Major' && rel === 0 && qclass === 'maj')
+          ) score += 1.5;
+        } else {
+          if (qclass === 'dom' && (rel === 2 || rel === 4 || rel === 9 || rel === 11)) score += 0.25;
+          else score -= 1.0;
+        }
+        if (idx > 0) {
+          const [prevSemi] = items[idx - 1];
+          if ((prevSemi - tonic + 12) % 12 === 7 && rel === 0) {
+            if ((modeName === 'Major' && qclass === 'maj') || (modeName === 'Minor' && qclass === 'min')) score += 2.5;
+          }
+        }
+      }
+      if (firstSemi === tonic) {
+        if ((modeName === 'Major' && (firstQ === 'maj' || firstQ === 'dom')) || (modeName === 'Minor' && firstQ === 'min')) score += 3.5;
+        else score += 0.5;
+      }
+      if (lastSemi === tonic) {
+        if ((modeName === 'Major' && (lastQ === 'maj' || lastQ === 'dom')) || (modeName === 'Minor' && lastQ === 'min')) score += 2.5;
+      }
+      if (score > bestScore) {
+        bestScore = score;
+        bestSemi = tonic;
+        bestMode = modeName;
+      }
+    }
   }
 
-  const newRoot = shiftNote(root);
-  const newSlash = slash ? '/' + shiftNote(slash) : '';
-  return newRoot + quality + newSlash;
+  let tonicName;
+  if (bestSemi === firstSemi && NOTE_SPANISH_NAMES[firstRoot]) {
+    tonicName = firstRoot;
+  } else {
+    const flatMajor = new Set([1, 3, 5, 8, 10]);
+    const flatMinor = new Set([0, 2, 3, 5, 7, 10]);
+    const preferFlat = hasFlats || (bestMode === 'Major' ? flatMajor.has(bestSemi) : flatMinor.has(bestSemi));
+    tonicName = preferFlat ? CHROMATIC_FLAT[bestSemi] : CHROMATIC_SHARP[bestSemi];
+  }
+  const keyFull = `${tonicName} ${bestMode}`;
+  const esLookup = bestMode === 'Minor' ? `${tonicName}m` : tonicName;
+  return [keyFull, NOTE_SPANISH_NAMES[esLookup] || keyFull];
+}
+
+function _formatPhraseChords(chords) {
+  const out = [];
+  for (const c of chords) {
+    if (!out.length || out[out.length - 1] !== c) out.push(c);
+  }
+  return out.join('-');
+}
+
+function _mergeIdenticalSections(sectionEntries) {
+  const merged = [];
+  const bySig = {};
+  for (const sec of sectionEntries) {
+    const rawPhrases = [];
+    for (const ph of (sec.phrases || [])) {
+      const ps = _formatPhraseChords(ph.chords || []);
+      if (ps) rawPhrases.push(ps);
+    }
+    if (!rawPhrases.length) continue;
+
+    // Comprimir frases consecutivas idénticas preservando su conteo exacto con (xN)
+    const phraseStrs = [];
+    let idxP = 0;
+    while (idxP < rawPhrases.length) {
+      const cur = rawPhrases[idxP];
+      let cnt = 1;
+      while (idxP + cnt < rawPhrases.length && rawPhrases[idxP + cnt] === cur) cnt++;
+      phraseStrs.push(cnt > 1 ? `${cur} (x${cnt})` : cur);
+      idxP += cnt;
+    }
+
+    const sig = phraseStrs.join('; ');
+    const baseType = sec.baseType || sec.name || 'General';
+    const fullName = sec.name || baseType;
+    if (bySig[sig] !== undefined) {
+      const existing = merged[bySig[sig]];
+      if (!existing.labels.includes(fullName)) {
+        existing.labels.push(fullName);
+        existing.baseTypes.push(baseType);
+      }
+    } else {
+      bySig[sig] = merged.length;
+      merged.push({ labels: [fullName], baseTypes: [baseType], progression: sig, phrases: phraseStrs });
+    }
+  }
+  for (const item of merged) {
+    const labels = item.labels;
+    if (labels.length === 1) {
+      item.displayLabel = labels[0];
+    } else {
+      const sameBase = new Set(item.baseTypes).size === 1;
+      if (sameBase) {
+        const base = item.baseTypes[0];
+        const nums = labels.map(lb => { const m = lb.match(/\s+(\d+)$/); return m ? m[1] : null; }).filter(Boolean);
+        if (nums.length === labels.length) {
+          // Usar '&' en lugar de '/' para evitar falsos positivos de compás (ej: '1/2' o '3/4')
+          item.displayLabel = `${base} ${nums.join('&')}`;
+          continue;
+        }
+        if (labels.every(lb => lb === base)) {
+          item.displayLabel = base;
+          continue;
+        }
+      }
+      item.displayLabel = labels.join('/');
+    }
+  }
+  return merged;
+}
+
+function buildCompactHarmonyStyle(analysis) {
+  const merged = analysis.mergedSections || [];
+  const sectionEntries = analysis.sectionEntries || [];
+  const cues = (analysis.productionCues || []).filter(Boolean);
+  if (!merged.length && !cues.length) return { clauses: [], description: '' };
+
+  const clauses = [];
+  if (merged.length) {
+    const singleGeneral = merged.length === 1 && merged[0].displayLabel.toLowerCase() === 'general';
+    if (singleGeneral) {
+      clauses.push(`Follow chord progression: ${merged[0].progression}`);
+    } else {
+      merged.forEach((sec, idx) => {
+        const prefix = idx === 0 ? 'Follow section-specific chord progressions: ' : '';
+        clauses.push(`${prefix}${sec.displayLabel}: ${sec.progression}`);
+      });
+    }
+    const secNames = sectionEntries.map(s => s && s.name).filter(Boolean);
+    const chordSecCount = sectionEntries.filter(s => s && s.phrases && s.phrases.length > 0).length;
+    if (secNames.length > merged.length && chordSecCount > merged.length) {
+      clauses.push(`Form: ${secNames.join('->')}`);
+    }
+  }
+  for (const cue of cues) {
+    const cleanCue = cue.replace(/\.+$/, '');
+    if (!clauses.some(c => c.toLowerCase() === cleanCue.toLowerCase())) {
+      clauses.push(cleanCue);
+    }
+  }
+  if (merged.length) {
+    const nuances = [];
+    if (analysis.hasExtensions) nuances.push('extensions');
+    if (analysis.hasAlterations) nuances.push('alterations');
+    if (analysis.hasSlashBass) nuances.push('slash bass notes');
+    if (nuances.length) {
+      clauses.push(`Preserve chord ${nuances.join(' / ')} and harmonic transitions`);
+    } else {
+      clauses.push('Follow harmonic chord transitions');
+    }
+  }
+  return { clauses, description: clauses.join(', ').trim() };
+}
+
+function styleAlreadyHasHarmony(styleText) {
+  const low = String(styleText || '').toLowerCase();
+  return (
+    low.includes('chord progression') ||
+    low.includes('section-specific chord') ||
+    low.includes('follow chord progression') ||
+    low.includes('follow section-specific chord')
+  );
 }
 
 function transposeSongText(text, semitones) {
+  if (!text || !semitones) return text;
+  const transposeSeq = (seq) => {
+    const parts = seq.split(/(\s+|[,;|•·→]|->|=>|\*\*|__|~~|`)/);
+    return parts.map(part => {
+      if (!part || /^(?:\s+|[,;|•·→]|->|=>|\*\*|__|~~|`)$/.test(part)) return part;
+      const subToks = _splitChordSequenceStr(part);
+      if (subToks.length > 1 && subToks.every(st => isChordToken(st, true))) {
+        return subToks.map(st => transposeSingleChord(st, semitones)).join('-');
+      }
+      if (isChordToken(part, false)) return transposeSingleChord(part, semitones);
+      return part;
+    }).join('');
+  };
+
   return text.split('\n').map(line => {
-    if (/^\[(intro|verso|estrofa|coro|chorus|puente|bridge|solo|outro|pre-coro)\]/i.test(line.trim())) {
-      return line.replace(/\b([A-G][b#]?(?:maj7|maj9|maj|min|m7b5|m7|m9|m|sus2|sus4|sus|dim|aug|add9|add2|6|7|9|11|13)?(?:\/[A-G][b#]?)?|(?:do|re|mi|fa|sol|la|si)[b#]?(?:maj7|maj|min|m7|m|sus4|sus|dim|aug|7|9)?(?:\/(?:do|re|mi|fa|sol|la|si)[b#]?)?)\b/gi, match => transposeSingleChord(match, semitones));
+    if (_TAB_LINE_RE.test(line)) return line;
+    const strippedMd = _stripMarkdownInline(_stripMarkdownLinePrefix(line)).trim();
+    const mSec = strippedMd.match(_SECTION_LINE_RE);
+    if (mSec && (mSec[1] || mSec[3] || mSec[4])) {
+      const closePos = mSec[3] ? line.indexOf(']') : line.indexOf(':');
+      if (closePos !== -1 && closePos + 1 < line.length) {
+        const head = line.slice(0, closePos + 1);
+        const tail = line.slice(closePos + 1);
+        const tailGroups = _findTopLevelDelimitedGroups(tail);
+        if (tailGroups.length) {
+          let outT = '';
+          let prevT = 0;
+          for (const g of tailGroups) {
+            const gc = _extractChordsFromGroup(g.inner, g.open === '[');
+            outT += tail.slice(prevT, g.start);
+            outT += gc ? (g.open + transposeSeq(g.inner) + g.close) : g.full;
+            prevT = g.end;
+          }
+          outT += tail.slice(prevT);
+          return head + outT;
+        }
+        if (_classifyChordOnlyLine(tail) !== null) return head + transposeSeq(tail);
+      }
+      return line;
     }
-    if (/\[([A-G][b#]?[^\]]*|(?:do|re|mi|fa|sol|la|si)[^\]]*)\]/i.test(line)) {
-      return line.replace(/\[([A-G][b#]?[^\]]*|(?:do|re|mi|fa|sol|la|si)[^\]]*)\]/gi, (match, p1) => {
-        if (isChordToken(p1)) return '[' + transposeSingleChord(p1, semitones) + ']';
-        return match;
-      });
-    }
-    const tokens = line.trim().split(/\s+/).filter(Boolean);
-    if (!tokens.length) return line;
-    const chordCount = tokens.filter(isChordToken).length;
-    if (chordCount > 0 && (chordCount / tokens.length >= 0.5 || chordCount >= 2)) {
-      return line.replace(/\b([A-G][b#]?(?:maj7|maj9|maj|min|m7b5|m7|m9|m|sus2|sus4|sus|dim|aug|add9|add2|6|7|9|11|13)?(?:\/[A-G][b#]?)?|(?:do|re|mi|fa|sol|la|si)[b#]?(?:maj7|maj|min|m7|m|sus4|sus|dim|aug|7|9)?(?:\/(?:do|re|mi|fa|sol|la|si)[b#]?)?)\b/gi, match => transposeSingleChord(match, semitones));
+    if (_classifyChordOnlyLine(line) !== null) return transposeSeq(line);
+
+    const groups = _findTopLevelDelimitedGroups(line);
+    if (groups.length) {
+      let out = '';
+      let prev = 0;
+      let changed = false;
+      for (const g of groups) {
+        const gc = _extractChordsFromGroup(g.inner, g.open === '[');
+        out += line.slice(prev, g.start);
+        if (gc) {
+          out += g.open + transposeSeq(g.inner) + g.close;
+          changed = true;
+        } else {
+          out += g.full;
+        }
+        prev = g.end;
+      }
+      out += line.slice(prev);
+      if (changed) return out;
     }
     return line;
   }).join('\n');
 }
 
 function parseSongChordsAndLyrics(rawText) {
-  if (!rawText || !rawText.trim()) return { cleanLyrics: '', progressionText: '', detectedKey: '', spanishKey: '', sections: {}, bassInversions: [] };
+  const emptyRes = {
+    hasChords: false,
+    cleanLyrics: '',
+    progressionText: '',
+    detectedKey: '',
+    spanishKey: '',
+    sections: {},
+    sectionEntries: [],
+    mergedSections: [],
+    bassInversions: [],
+    slashChords: [],
+    productionCues: [],
+    hasExtensions: false,
+    hasAlterations: false,
+    hasSlashBass: false,
+    styleClauses: [],
+    styleDescription: '',
+    totalChords: 0
+  };
+  if (!rawText || !rawText.trim()) return emptyRes;
 
-  const lines = rawText.split('\n');
-  const sections = {};
-  let currentSection = 'General';
+  const rawLines = rawText.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+
+  let hasUnambiguousContext = false;
+  for (const ln of rawLines) {
+    if (_TAB_LINE_RE.test(ln)) continue;
+    const cls = _classifyChordOnlyLine(ln);
+    if (cls && (cls.length >= 2 || !cls[0]._tentativeSingleAmbiguous)) {
+      hasUnambiguousContext = true;
+      break;
+    }
+    const grps = _findTopLevelDelimitedGroups(_stripMarkdownInline(_stripMarkdownLinePrefix(ln)));
+    for (const g of grps) {
+      const ext = _extractChordsFromGroup(g.inner, g.open === '[');
+      if (ext && (ext.length >= 2 || !ext[0].isAmbiguousBare)) {
+        hasUnambiguousContext = true;
+        break;
+      }
+    }
+    if (hasUnambiguousContext) break;
+  }
+
+  const sectionEntries = [];
+  const sectionsFlat = {};
+  let currentSecObj = null;
+
+  const ensureSection = (name = 'General', baseType = 'General', forceNew = false) => {
+    if (forceNew || !currentSecObj || currentSecObj.name !== name) {
+      currentSecObj = { name, baseType, phrases: [] };
+      sectionEntries.push(currentSecObj);
+      if (!sectionsFlat[name]) sectionsFlat[name] = [];
+    }
+    return currentSecObj;
+  };
+
   const cleanLyricsLines = [];
-  const allChords = [];
-  const bassInversions = new Set();
+  const allParsedChords = [];
+  const bassNotesOrdered = [];
+  const slashChordsOrdered = [];
+  const productionCuesOrdered = [];
+  const unrecognizedTokens = [];
 
-  for (let i = 0; i < lines.length; i++) {
-    const rawLine = lines[i];
-    const trimmed = rawLine.trim();
+  const registerChords = (chords, secObj, lyric, placements) => {
+    const canonList = chords.map(c => c.canonical);
+    secObj.phrases.push({ chords: canonList, lyric, placements });
+    if (!sectionsFlat[secObj.name]) sectionsFlat[secObj.name] = [];
+    sectionsFlat[secObj.name].push(...canonList);
+    for (const c of chords) {
+      allParsedChords.push(c);
+      if (c.slash) {
+        if (!bassNotesOrdered.includes(c.slash)) bassNotesOrdered.push(c.slash);
+        if (!slashChordsOrdered.includes(c.canonical)) slashChordsOrdered.push(c.canonical);
+      }
+    }
+  };
 
-    if (!trimmed) {
+  const addCue = (cue) => {
+    if (cue && !productionCuesOrdered.some(x => x.toLowerCase() === cue.toLowerCase())) {
+      productionCuesOrdered.push(cue);
+    }
+  };
+
+  const inspectUnrecognized = (inner, allowLc) => {
+    const toks = _splitChordSequenceStr(inner);
+    if (toks.length < 2) return;
+    const good = toks.filter(t => parseChordToken(t, allowLc));
+    const bad = toks.filter(t => !parseChordToken(t, allowLc));
+    if (good.length && bad.length && good.length >= bad.length) {
+      for (const b of bad) {
+        if (!unrecognizedTokens.includes(b)) unrecognizedTokens.push(b);
+      }
+    }
+  };
+
+  let pendingChordLine = null;
+  const flushPendingChordLine = (lyricText = '') => {
+    if (!pendingChordLine) return;
+    const secObj = currentSecObj || ensureSection('General', 'General');
+    const placements = pendingChordLine.map(c => ({
+      chord: c.canonical,
+      col: c.col || 0,
+      word: lyricText ? _mapColumnToLyricWord(lyricText, c.col || 0) : ''
+    }));
+    registerChords(pendingChordLine, secObj, lyricText, placements);
+    pendingChordLine = null;
+  };
+
+  const processContentLine = (rawLineIn, strippedMdIn, fromSectionTail = false) => {
+    if (!strippedMdIn) return;
+
+    const pureCue = _normalizeProductionCue(strippedMdIn);
+    if (pureCue !== null) {
+      flushPendingChordLine('');
+      addCue(pureCue);
+      return;
+    }
+
+    let chordLineParsed = _classifyChordOnlyLine(rawLineIn);
+    if (chordLineParsed && chordLineParsed.length === 1 && chordLineParsed[0]._tentativeSingleAmbiguous && !hasUnambiguousContext) {
+      chordLineParsed = null;
+    }
+    if (chordLineParsed) {
+      flushPendingChordLine('');
+      if (fromSectionTail) {
+        const secObj = currentSecObj || ensureSection('General', 'General');
+        registerChords(chordLineParsed, secObj, '', chordLineParsed.map(c => ({ chord: c.canonical, col: c.col || 0, word: '' })));
+      } else {
+        pendingChordLine = chordLineParsed;
+      }
+      return;
+    }
+
+    const groups = _findTopLevelDelimitedGroups(strippedMdIn);
+    const chordGroups = [];
+    const cueGroups = [];
+
+    for (const g of groups) {
+      const allowLc = g.open === '[';
+      const chordsInG = _extractChordsFromGroup(g.inner, allowLc);
+      if (chordsInG) {
+        chordGroups.push({ group: g, chords: chordsInG });
+        continue;
+      }
+      const cue = _normalizeProductionCue(g.inner);
+      if (cue !== null) {
+        cueGroups.push({ group: g, cue });
+        continue;
+      }
+      inspectUnrecognized(g.inner, allowLc);
+    }
+
+    // Caso 4A: Múltiples grupos de progresión multifrase en el mismo renglón
+    const isMultiPhraseParagraph = chordGroups.length >= 2 && chordGroups.some(cg => cg.chords.length >= 2);
+    if (isMultiPhraseParagraph) {
+      flushPendingChordLine('');
+      const secObj = currentSecObj || ensureSection('General', 'General');
+      const leadingTxt = strippedMdIn.slice(0, chordGroups[0].group.start).trim();
+      if (leadingTxt) cleanLyricsLines.push(leadingTxt);
+
+      for (let idxCg = 0; idxCg < chordGroups.length; idxCg++) {
+        const cg = chordGroups[idxCg];
+        const segStart = cg.group.end;
+        const segEnd = (idxCg + 1 < chordGroups.length) ? chordGroups[idxCg + 1].group.start : strippedMdIn.length;
+        const segCues = cueGroups.filter(q => q.group.start >= segStart && q.group.end <= segEnd);
+        let segClean = strippedMdIn.slice(segStart, segEnd);
+        if (segCues.length) {
+          let rebuilt = '';
+          let prevP = segStart;
+          for (const q of segCues) {
+            rebuilt += strippedMdIn.slice(prevP, q.group.start);
+            addCue(q.cue);
+            prevP = q.group.end;
+          }
+          rebuilt += strippedMdIn.slice(prevP, segEnd);
+          segClean = rebuilt;
+        }
+        segClean = segClean.replace(/\s{2,}/g, ' ').trim().replace(/^[-–—:|•·]+\s*/, '').trim();
+        const anchorWord = segClean ? _mapColumnToLyricWord(segClean, 0) : '';
+        const placements = cg.chords.map(c => ({ chord: c.canonical, col: 0, word: anchorWord }));
+        registerChords(cg.chords, secObj, segClean, placements);
+        if (segClean) cleanLyricsLines.push(segClean);
+      }
+      return;
+    }
+
+    // Caso 4B: Una sola frase (0 o 1 grupo de progresión, o acordes unitarios ChordPro)
+    const inlineChords = [];
+    const inlinePlacements = [];
+    const removeSpans = [];
+
+    for (const cg of chordGroups) {
+      const g = cg.group;
+      removeSpans.push([g.start, g.end]);
+      for (const c of cg.chords) {
+        inlineChords.push(c);
+        inlinePlacements.push({ chord: c.canonical, rawOffset: g.start });
+      }
+    }
+    for (const q of cueGroups) {
+      removeSpans.push([q.group.start, q.group.end]);
+      addCue(q.cue);
+    }
+    removeSpans.sort((a, b) => a[0] - b[0]);
+
+    let cleanLyric = strippedMdIn;
+    if (removeSpans.length) {
+      let rebuilt = '';
+      let prevEnd = 0;
+      for (const [st, en] of removeSpans) {
+        rebuilt += strippedMdIn.slice(prevEnd, st);
+        prevEnd = en;
+      }
+      rebuilt += strippedMdIn.slice(prevEnd);
+      cleanLyric = rebuilt.replace(/\s{2,}/g, ' ').trim().replace(/^[-–—:|•·]+\s*/, '').trim();
+    }
+
+    if (pendingChordLine) flushPendingChordLine(cleanLyric);
+
+    if (inlineChords.length) {
+      const secObj = currentSecObj || ensureSection('General', 'General');
+      const mapped = inlinePlacements.map(pl => {
+        const removedBefore = removeSpans.reduce((acc, [st, en]) => acc + (en <= pl.rawOffset ? (en - st) : 0), 0);
+        const approxCol = Math.max(0, pl.rawOffset - removedBefore);
+        return {
+          chord: pl.chord,
+          col: approxCol,
+          word: cleanLyric ? _mapColumnToLyricWord(cleanLyric, approxCol) : ''
+        };
+      });
+      registerChords(inlineChords, secObj, cleanLyric, mapped);
+    }
+
+    if (cleanLyric) cleanLyricsLines.push(cleanLyric);
+  };
+
+  for (let i = 0; i < rawLines.length; i++) {
+    const rawLine = rawLines[i];
+    if (_TAB_LINE_RE.test(rawLine)) continue;
+
+    const strippedMd = _stripMarkdownInline(_stripMarkdownLinePrefix(rawLine)).trim();
+    if (!strippedMd) {
+      flushPendingChordLine('');
       cleanLyricsLines.push('');
       continue;
     }
 
-    const sectionMatch = trimmed.match(/^\[?(intro|verso|estrofa|coro|chorus|puente|bridge|solo|outro|pre-coro)[^\]:]*\]?:?/i);
-    if (sectionMatch) {
-      let secName = sectionMatch[1].toLowerCase();
-      if (secName.includes('intro')) secName = 'Intro';
-      else if (secName.includes('coro') || secName.includes('chorus')) secName = 'Coro';
-      else if (secName.includes('puente') || secName.includes('bridge')) secName = 'Puente';
-      else if (secName.includes('solo')) secName = 'Solo';
-      else if (secName.includes('outro')) secName = 'Outro';
-      else secName = 'Estrofa';
+    const mSec = strippedMd.match(_SECTION_LINE_RE);
+    let isValidSection = false;
+    if (mSec) {
+      const hasDelim = Boolean(mSec[1] || mSec[3] || mSec[4]);
+      const restTxt = (mSec[5] || '').trim();
+      if (hasDelim || !restTxt) isValidSection = true;
+      else if (_extractChordsFromGroup(restTxt, false)) isValidSection = true;
+    }
 
-      currentSection = secName;
-      if (!sections[currentSection]) sections[currentSection] = [];
+    if (isValidSection && mSec) {
+      flushPendingChordLine('');
+      const [secLabel, baseType] = _normalizeSectionLabel(mSec[2]);
+      ensureSection(secLabel, baseType, true);
+      cleanLyricsLines.push(`[${secLabel}]`);
 
-      cleanLyricsLines.push(`[${secName}]`);
-
-      const afterTag = trimmed.substring(sectionMatch[0].length).trim();
-      if (afterTag) {
-        const tagTokens = afterTag.split(/\s+/).filter(Boolean);
-        tagTokens.forEach(tok => {
-          if (isChordToken(tok)) {
-            const ch = normalizeChordToken(tok);
-            sections[currentSection].push(ch);
-            allChords.push(ch);
-            if (ch.includes('/')) bassInversions.add(ch.split('/')[1]);
-          }
-        });
-      }
+      const restTxt = (mSec[5] || '').trim();
+      if (restTxt) processContentLine(restTxt, restTxt, true);
       continue;
     }
 
-    if (/\[([A-G][b#]?[^\]]*|(?:do|re|mi|fa|sol|la|si)[^\]]*)\]/i.test(trimmed)) {
-      if (!sections[currentSection]) sections[currentSection] = [];
-      const inlineChords = [];
-      const cleanLine = trimmed.replace(/\[([A-G][b#]?[^\]]*|(?:do|re|mi|fa|sol|la|si)[^\]]*)\]/gi, (match, p1) => {
-        if (isChordToken(p1)) {
-          const ch = normalizeChordToken(p1);
-          inlineChords.push(ch);
-          allChords.push(ch);
-          if (ch.includes('/')) bassInversions.add(ch.split('/')[1]);
-          return '';
-        }
-        return match;
-      });
-      inlineChords.forEach(c => sections[currentSection].push(c));
-      cleanLyricsLines.push(cleanLine.replace(/\s{2,}/g, ' ').trim());
-      continue;
-    }
+    processContentLine(rawLine, strippedMd, false);
+  }
 
-    const tokens = trimmed.split(/\s+/).filter(Boolean);
-    const validChords = tokens.filter(isChordToken);
-    const isChordLine = tokens.length > 0 && (validChords.length / tokens.length >= 0.55 || (validChords.length >= 2 && tokens.length <= validChords.length + 1));
+  flushPendingChordLine('');
 
-    if (isChordLine) {
-      if (!sections[currentSection]) sections[currentSection] = [];
-      validChords.forEach(c => {
-        const norm = normalizeChordToken(c);
-        sections[currentSection].push(norm);
-        allChords.push(norm);
-        if (norm.includes('/')) bassInversions.add(norm.split('/')[1]);
-      });
-    } else {
-      cleanLyricsLines.push(trimmed);
+  if (allParsedChords.length && sectionEntries.some(s => s.baseType === 'Fade Out')) {
+    if (!productionCuesOrdered.some(c => c.toLowerCase().includes('fade'))) {
+      addCue('fade out');
     }
   }
 
-  let detectedKey = 'D';
-  let detectedQuality = 'Major';
-  if (allChords.length > 0) {
-    const rootCounts = {};
-    allChords.forEach(c => {
-      const root = c.replace(/maj7|maj9|maj|min|m7b5|m7|m9|m|sus2|sus4|sus|dim|aug|add9|add2|6|7|9|11|13|\/.*$/i, '').toUpperCase();
-      rootCounts[root] = (rootCounts[root] || 0) + 1;
-    });
-    const firstChord = allChords[0].toUpperCase();
-    const isFirstMinor = /m|min/i.test(allChords[0]) && !/maj/i.test(allChords[0]);
-    let topRoot = Object.keys(rootCounts).reduce((a, b) => rootCounts[a] > rootCounts[b] ? a : b, Object.keys(rootCounts)[0]);
+  const hasChords = allParsedChords.length > 0;
+  const [detectedKey, spanishKey] = hasChords ? detectMusicalKey(allParsedChords) : ['', ''];
+  const mergedSections = hasChords ? _mergeIdenticalSections(sectionEntries) : [];
+  const progressionText = mergedSections.map(s => `${s.displayLabel}: ${s.progression}`).join(' | ');
+  const phraseCount = sectionEntries.reduce((acc, s) => acc + ((s.phrases && s.phrases.length) || 0), 0);
 
-    const firstRoot = firstChord.replace(/maj7|maj|min|m7|m|sus|\/.*$/i, '');
-    if (rootCounts[firstRoot] && rootCounts[firstRoot] >= Math.max(1, (rootCounts[topRoot] || 0) - 1)) {
-      topRoot = firstRoot;
-      if (isFirstMinor) detectedQuality = 'Minor';
-    }
-    detectedKey = topRoot;
-  }
-
-  const keyFull = `${detectedKey} ${detectedQuality}`;
-  const spanishKey = (NOTE_SPANISH_NAMES[detectedKey + (detectedQuality === 'Minor' ? 'm' : '')] || `${detectedKey} ${detectedQuality}`);
-
-  const progParts = [];
-  for (const [sec, chList] of Object.entries(sections)) {
-    if (chList.length > 0) {
-      const flow = chList.filter((c, idx) => idx === 0 || c !== chList[idx - 1]);
-      progParts.push(`${sec}: ${flow.slice(0, 8).join(' - ')}`);
-    }
-  }
-
-  return {
+  const analysis = {
+    hasChords,
     cleanLyrics: cleanLyricsLines.join('\n').replace(/\n{3,}/g, '\n\n').trim(),
-    progressionText: progParts.join(' | '),
-    detectedKey: keyFull,
-    spanishKey: spanishKey,
-    sections: sections,
-    bassInversions: Array.from(bassInversions)
+    progressionText,
+    detectedKey,
+    spanishKey,
+    sections: sectionsFlat,
+    sectionEntries,
+    sectionOrder: sectionEntries.map(s => s.name),
+    mergedSections,
+    bassInversions: bassNotesOrdered,
+    slashChords: slashChordsOrdered,
+    productionCues: productionCuesOrdered,
+    hasExtensions: allParsedChords.some(c => c.hasExtension),
+    hasAlterations: allParsedChords.some(c => c.hasAlteration),
+    hasSlashBass: allParsedChords.some(c => c.hasSlash),
+    totalChords: allParsedChords.length,
+    phraseCount,
+    unrecognizedTokens
   };
+
+  const styleBuilt = buildCompactHarmonyStyle(analysis);
+  analysis.styleClauses = styleBuilt.clauses;
+  analysis.styleDescription = styleBuilt.description;
+  return analysis;
 }
 
 let currentHarmonicAnalysis = null;
+let _lastInjectedHarmonyStr = '';
 
 function runHarmonicAnalysis() {
   const txt = $('chordInput') ? $('chordInput').value.trim() : '';
@@ -6744,34 +7624,48 @@ function runHarmonicAnalysis() {
     if ($('chordSummaryBox')) $('chordSummaryBox').style.display = 'none';
     if ($('detectedKeyDisplay')) $('detectedKeyDisplay').textContent = 'Libre';
     currentHarmonicAnalysis = null;
+    if (typeof scheduleStyleFinalPreview === 'function') scheduleStyleFinalPreview(false);
     return;
   }
 
   currentHarmonicAnalysis = parseSongChordsAndLyrics(txt);
+  currentHarmonicAnalysis._sourceText = txt;
 
   if ($('chordSummaryBox')) $('chordSummaryBox').style.display = 'block';
-  if ($('summaryKeyText')) $('summaryKeyText').textContent = `Tonalidad: ${currentHarmonicAnalysis.spanishKey} (${currentHarmonicAnalysis.detectedKey})`;
-  if ($('detectedKeyDisplay')) $('detectedKeyDisplay').textContent = currentHarmonicAnalysis.detectedKey.replace(' Major', '').replace(' Minor', 'm');
-
-  if ($('summaryProgText')) {
-    $('summaryProgText').textContent = currentHarmonicAnalysis.progressionText ? `🎼 Secuencia: ${currentHarmonicAnalysis.progressionText}` : 'Sin progresión clara detectada.';
-  }
-
-  if ($('summaryBassText')) {
-    if (currentHarmonicAnalysis.bassInversions.length > 0) {
-      $('summaryBassText').style.display = 'block';
-      $('summaryBassText').innerHTML = `🎸 <b>Bajos de paso / Inversiones:</b> Notas ${currentHarmonicAnalysis.bassInversions.join(', ')} activas en el bajo.`;
-    } else {
-      $('summaryBassText').style.display = 'none';
+  if (currentHarmonicAnalysis.hasChords) {
+    if ($('summaryKeyText')) $('summaryKeyText').textContent = `Tonalidad: ${currentHarmonicAnalysis.spanishKey} (${currentHarmonicAnalysis.detectedKey})`;
+    if ($('detectedKeyDisplay')) $('detectedKeyDisplay').textContent = currentHarmonicAnalysis.detectedKey.replace(' Major', '').replace(' Minor', 'm');
+    if ($('summaryProgText')) {
+      const cueSuffix = (currentHarmonicAnalysis.productionCues && currentHarmonicAnalysis.productionCues.length)
+        ? ` • 🎬 ${currentHarmonicAnalysis.productionCues.join(', ')}`
+        : '';
+      $('summaryProgText').textContent = currentHarmonicAnalysis.progressionText
+        ? `🎼 Secuencia: ${currentHarmonicAnalysis.progressionText}${cueSuffix}`
+        : 'Sin progresión clara detectada.';
     }
+    if ($('summaryBassText')) {
+      if (currentHarmonicAnalysis.slashChords && currentHarmonicAnalysis.slashChords.length > 0) {
+        $('summaryBassText').style.display = 'block';
+        $('summaryBassText').innerHTML = `🎸 <b>Inversiones / Bajos slash:</b> ${esc(currentHarmonicAnalysis.slashChords.join(', '))} (bajos ${esc(currentHarmonicAnalysis.bassInversions.join(', '))}).`;
+      } else {
+        $('summaryBassText').style.display = 'none';
+      }
+    }
+  } else {
+    if ($('summaryKeyText')) $('summaryKeyText').textContent = 'Tonalidad: Libre';
+    if ($('detectedKeyDisplay')) $('detectedKeyDisplay').textContent = 'Libre';
+    if ($('summaryProgText')) $('summaryProgText').textContent = 'Sin progresión clara detectada.';
+    if ($('summaryBassText')) $('summaryBassText').style.display = 'none';
   }
+
+  if (typeof scheduleStyleFinalPreview === 'function') scheduleStyleFinalPreview(false);
 }
 
 if ($('btnProcessChords')) {
   $('btnProcessChords').addEventListener('click', () => {
     runHarmonicAnalysis();
-    if (currentHarmonicAnalysis && currentHarmonicAnalysis.detectedKey) {
-      showToast(`Armonía procesada: ${currentHarmonicAnalysis.spanishKey}. Progresión lista.`, 'ok');
+    if (currentHarmonicAnalysis && currentHarmonicAnalysis.hasChords) {
+      showToast(`Armonía procesada: ${currentHarmonicAnalysis.spanishKey} (${currentHarmonicAnalysis.totalChords} acordes). Progresión lista.`, 'ok');
     } else {
       showToast('Pega una tablatura o acordes para analizar.', 'info');
     }
@@ -6780,11 +7674,13 @@ if ($('btnProcessChords')) {
 
 if ($('btnSendCleanLyrics')) {
   $('btnSendCleanLyrics').addEventListener('click', () => {
-    if (!currentHarmonicAnalysis) runHarmonicAnalysis();
+    const curTxt = $('chordInput') ? $('chordInput').value.trim() : '';
+    if (!currentHarmonicAnalysis || currentHarmonicAnalysis._sourceText !== curTxt) runHarmonicAnalysis();
     if (currentHarmonicAnalysis && currentHarmonicAnalysis.cleanLyrics) {
       $('lyricsInput').value = currentHarmonicAnalysis.cleanLyrics;
       showToast('Letra limpia sin acordes transferida al box de Letra.', 'ok');
       logLine('Letra limpia importada desde la tablatura.');
+      if (typeof scheduleStyleFinalPreview === 'function') scheduleStyleFinalPreview(false);
     } else {
       showToast('No se detectó letra para transferir en el texto.', 'info');
     }
@@ -6793,21 +7689,25 @@ if ($('btnSendCleanLyrics')) {
 
 if ($('btnInjectChordsStyle')) {
   $('btnInjectChordsStyle').addEventListener('click', () => {
-    if (!currentHarmonicAnalysis) runHarmonicAnalysis();
-    if (currentHarmonicAnalysis && (currentHarmonicAnalysis.detectedKey || currentHarmonicAnalysis.progressionText)) {
-      const harmPrompt = [];
-      if (currentHarmonicAnalysis.detectedKey) harmPrompt.push(`key of ${currentHarmonicAnalysis.detectedKey}`);
-      if (currentHarmonicAnalysis.progressionText) harmPrompt.push(`chord progression: ${currentHarmonicAnalysis.progressionText}`);
-      if (currentHarmonicAnalysis.bassInversions.length > 0) {
-        harmPrompt.push(`bassline voice leading with inverted bass notes (${currentHarmonicAnalysis.bassInversions.join(', ')})`);
-      }
-      harmPrompt.push('tight musical accompaniment following harmonic chord changes');
-
+    const curTxt = $('chordInput') ? $('chordInput').value.trim() : '';
+    if (!currentHarmonicAnalysis || currentHarmonicAnalysis._sourceText !== curTxt) runHarmonicAnalysis();
+    if (currentHarmonicAnalysis && currentHarmonicAnalysis.hasChords && currentHarmonicAnalysis.styleDescription) {
+      const harmStr = currentHarmonicAnalysis.styleDescription;
       let cur = $('styleInput').value.trim();
-      const harmStr = harmPrompt.join(', ');
-      $('styleInput').value = cur ? `${harmStr}, ${cur}` : harmStr;
-      showToast('Progresión y tonalidad inyectadas en el Prompt de estilo.', 'ok');
+      if (_lastInjectedHarmonyStr && cur.includes(_lastInjectedHarmonyStr)) {
+        cur = cur.replace(_lastInjectedHarmonyStr, harmStr).replace(/,\s*,+/g, ', ').replace(/^,\s*|,\s*$/g, '');
+        $('styleInput').value = cur;
+      } else if (cur && styleAlreadyHasHarmony(cur)) {
+        // Reemplazar bloque armónico previo sin tocar las demás instrucciones del usuario
+        $('styleInput').value = cur.replace(/Follow (?:section-specific )?chord progressions?:[\s\S]*$/i, harmStr);
+      } else {
+        // Mantener prioridad visual del texto libre del usuario primero
+        $('styleInput').value = cur ? `${cur}, ${harmStr}` : harmStr;
+      }
+      _lastInjectedHarmonyStr = harmStr;
+      showToast('Progresión armónica compacta inyectada en el Prompt de estilo.', 'ok');
       logLine(`Armonía agregada al prompt: ${harmStr}`);
+      if (typeof scheduleStyleFinalPreview === 'function') scheduleStyleFinalPreview(true);
     } else {
       showToast('Pega primero una tablatura o acordes.', 'info');
     }
@@ -6837,7 +7737,7 @@ if ($('btnTransUp')) {
 if ($('chordInput')) {
   $('chordInput').addEventListener('input', () => {
     if (window._chordDebounce) clearTimeout(window._chordDebounce);
-    window._chordDebounce = setTimeout(runHarmonicAnalysis, 600);
+    window._chordDebounce = setTimeout(runHarmonicAnalysis, 450);
   });
 }
 
@@ -8405,19 +9305,22 @@ function buildGenerationStylePayload(opts = {}) {
 
   // Sincronización Armónica de Acordes / Tablatura (separada del texto libre del usuario)
   const harmonyClauses = [];
-  if ($('chkAutoApplyChords') && $('chkAutoApplyChords').checked && $('chordInput') && $('chordInput').value.trim()) {
-    if (!currentHarmonicAnalysis && typeof runHarmonicAnalysis === 'function') runHarmonicAnalysis();
-    if (currentHarmonicAnalysis && (currentHarmonicAnalysis.detectedKey || currentHarmonicAnalysis.progressionText)) {
-      if (currentHarmonicAnalysis.detectedKey && !userPromptLower.includes('key of')) {
-        harmonyClauses.push(`key of ${currentHarmonicAnalysis.detectedKey}`);
+  const rawChordTxt = $('chordInput') ? $('chordInput').value.trim() : '';
+  if ($('chkAutoApplyChords') && $('chkAutoApplyChords').checked && rawChordTxt) {
+    if (!currentHarmonicAnalysis || currentHarmonicAnalysis._sourceText !== rawChordTxt) {
+      if (typeof parseSongChordsAndLyrics === 'function') {
+        currentHarmonicAnalysis = parseSongChordsAndLyrics(rawChordTxt);
+        currentHarmonicAnalysis._sourceText = rawChordTxt;
       }
-      if (currentHarmonicAnalysis.progressionText && !userPromptLower.includes('chord progression')) {
-        harmonyClauses.push(`chord progression: ${currentHarmonicAnalysis.progressionText}`);
+    }
+    if (currentHarmonicAnalysis && currentHarmonicAnalysis.hasChords && !styleAlreadyHasHarmony(userPromptText)) {
+      const clauses = Array.isArray(currentHarmonicAnalysis.styleClauses) ? currentHarmonicAnalysis.styleClauses : [];
+      for (const cl of clauses) {
+        if (cl && !userPromptLower.includes(cl.toLowerCase())) {
+          harmonyClauses.push(cl);
+        }
       }
-      if (currentHarmonicAnalysis.bassInversions && currentHarmonicAnalysis.bassInversions.length > 0) {
-        harmonyClauses.push(`bass voice leading (${currentHarmonicAnalysis.bassInversions.join(', ')})`);
-      }
-      if (!forPreview) {
+      if (!forPreview && harmonyClauses.length) {
         logLine(`Armonía sincronizada: ${currentHarmonicAnalysis.spanishKey} | ${currentHarmonicAnalysis.progressionText}`);
       }
     }
@@ -8498,7 +9401,7 @@ function buildGenerationStylePayload(opts = {}) {
   // Baneo automático de sintetizadores de bajo SOLO cuando hay bajo real seleccionado explícitamente y NO se pidió synth bass
   const hasMinimoogSelected = (studioSelPayload.keyboards === 'minimoog');
   const hasExplicitSynthBass = hasMinimoogSelected || /\b(synth[\s_-]*bass|synthesizer\s+bass|808\s*(?:bass|sub)|moog\s+bass|electronic\s+bass|sub[\s_-]*bass\s+synth)\b/i.test(userPromptLower);
-  const cleanedStyleForBassCheck = userPromptLower.replace(/\b(bass\s+drum|double\s+bass\s+drum|bassoons?)\b/g, '');
+  const cleanedStyleForBassCheck = userPromptLower.replace(/\b(bass\s+drum|double\s+bass\s+drum|bassoons?|slash\s+bass(?:\s+notes)?)\b/g, '');
   const hasStudioElectricBass = (studioSelPayload.basses && studioSelPayload.basses !== 'auto');
   const hasRealBassSelected = !isSoloGuitarMode && !hasExplicitSynthBass && (
     hasStudioElectricBass ||

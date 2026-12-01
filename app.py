@@ -41,6 +41,11 @@ try:
 except ImportError:
     studio_virtual_catalog = None
 
+try:
+    import chord_harmony_parser
+except ImportError:
+    chord_harmony_parser = None
+
 # Cargar variables de entorno en desarrollo local (en Render se inyectan en el entorno del contenedor)
 if not os.environ.get("RENDER"):
     load_dotenv()
@@ -2629,7 +2634,7 @@ def _has_real_bass_intent(style_text: str) -> bool:
         return False
     if _REAL_BASS_ALLOW_RE.search(sl):
         return True
-    cleaned = re.sub(r'\b(bass\s+drum|double\s+bass\s+drum|bassoons?)\b', '', sl)
+    cleaned = re.sub(r'\b(bass\s+drum|double\s+bass\s+drum|bassoons?|slash\s+bass(?:\s+notes)?)\b', '', sl)
     return bool(re.search(r'\b(bass|bajo)\b', cleaned))
 
 def _auto_tag_conflicts_with_positive(tag: str, pos_style_lower: str) -> bool:
@@ -2778,6 +2783,30 @@ def resolve_negative_exclusions(
 
     return ", ".join(dedup_neg), provider_tags, active_critical
 
+def _split_top_level_commas(text: str) -> list[str]:
+    """Divide por comas solo fuera de paréntesis balanceados (preserva ej. G7(#9,b13) o G7(b9,#5))."""
+    if not text:
+        return []
+    parts: list[str] = []
+    buf: list[str] = []
+    depth = 0
+    for ch in text:
+        if ch == "(":
+            depth += 1
+            buf.append(ch)
+        elif ch == ")":
+            depth = max(0, depth - 1)
+            buf.append(ch)
+        elif ch == "," and depth == 0:
+            parts.append("".join(buf))
+            buf = []
+        else:
+            buf.append(ch)
+    if buf:
+        parts.append("".join(buf))
+    return parts
+
+
 def sanitize_positive_style(style_text: str, max_chars: int = 1000) -> str:
     """
     Sanitiza el estilo positivo eliminando cláusulas negativas ('no ...', 'zero ...', 'sin ...', 'without ...')
@@ -2786,7 +2815,7 @@ def sanitize_positive_style(style_text: str, max_chars: int = 1000) -> str:
     """
     if not style_text:
         return ""
-    parts = [p.strip() for p in style_text.split(",") if p.strip()]
+    parts = [p.strip() for p in _split_top_level_commas(style_text) if p.strip()]
     pos_parts = []
     for p in parts:
         p_lower = p.lower()
@@ -3079,7 +3108,7 @@ def build_prioritized_style(
     )
 
     def _split_clean(txt: str) -> list[str]:
-        return [re.sub(r'\s+', ' ', p).strip(" ,-") for p in (txt or "").split(",") if p.strip()]
+        return [re.sub(r'\s+', ' ', p).strip(" ,-") for p in _split_top_level_commas(txt or "") if p.strip()]
 
     def _clean_positive_tokens(items: list[str], seen_set: set[str]) -> list[str]:
         out: list[str] = []
@@ -3135,7 +3164,16 @@ def build_prioritized_style(
                 continue
             if sl in user_tokens_low:
                 continue
-            if sl.startswith("key of ") or sl.startswith("key:") or sl.startswith("chord progression:"):
+            if (
+                sl.startswith("key of ")
+                or sl.startswith("key:")
+                or sl.startswith("chord progression:")
+                or sl.startswith("follow chord progression:")
+                or sl.startswith("follow section-specific chord")
+                or sl.startswith("preserve chord ")
+                or sl.startswith("form:")
+                or sl.startswith("chords:")
+            ):
                 tier2_explicit_raw.append(seg)
             else:
                 tier4_secondary_raw.append(seg)
@@ -3223,7 +3261,17 @@ def build_prioritized_style(
                 tier6_secondary.append(seg)
                 continue
 
-            if sl.startswith("key of ") or sl.startswith("key:") or sl.startswith("chord progression:") or "featured instruments:" in sl:
+            if (
+                sl.startswith("key of ")
+                or sl.startswith("key:")
+                or sl.startswith("chord progression:")
+                or sl.startswith("follow chord progression:")
+                or sl.startswith("follow section-specific chord")
+                or sl.startswith("preserve chord ")
+                or sl.startswith("form:")
+                or sl.startswith("chords:")
+                or "featured instruments:" in sl
+            ):
                 tier3_instruments.append(seg)
             elif _SECONDARY_DETAIL_RE.search(sl):
                 tier6_secondary.append(seg)
@@ -3379,6 +3427,34 @@ def build_prioritized_style(
             selected.append(tok)
             kept_explicit.append(tok)
             curr_len += extra
+        elif ";" in tok and (max_chars - curr_len) > 30:
+            # Progresión armónica extensa: conservar todas las frases completas que quepan sin truncar acordes
+            sep_len = 2 if selected else 0
+            avail_tok = max_chars - curr_len - sep_len
+            compact_tok = tok.replace("Follow section-specific chord progressions: ", "Chords: ").replace("Follow chord progression: ", "Chords: ")
+            if _measure_len(compact_tok) <= avail_tok:
+                selected.append(compact_tok)
+                kept_explicit.append(compact_tok)
+                curr_len += sep_len + _measure_len(compact_tok)
+            else:
+                phrases_tok = [p.strip() for p in compact_tok.split(";") if p.strip()]
+                partial = ""
+                omitted_phrases: list[str] = []
+                for p in phrases_tok:
+                    cand = p if not partial else f"{partial}; {p}"
+                    if _measure_len(cand) <= avail_tok:
+                        partial = cand
+                    else:
+                        omitted_phrases.append(p)
+                if partial:
+                    selected.append(partial)
+                    kept_explicit.append(partial)
+                    curr_len += sep_len + _measure_len(partial)
+                    if omitted_phrases:
+                        sec_prefix = partial.split(":", 1)[0].strip() if ":" in partial else "Progresión"
+                        dropped_explicit.append(f"{sec_prefix} (frases omitidas: {'; '.join(omitted_phrases)})")
+                else:
+                    dropped_explicit.append(tok)
         else:
             dropped_explicit.append(tok)
 
@@ -3453,10 +3529,14 @@ def build_prioritized_style(
     if user_prompt_warning_es:
         compaction_notice = user_prompt_warning_es if not compaction_notice else f"{user_prompt_warning_es} {compaction_notice}"
     elif dropped_explicit:
-        drop_note = (
+        prefix_ctx = (
             f"Tu prompt personalizado ocupa {user_prompt_chars} chars; por el límite de {max_chars} caracteres "
-            f"se omitió configuración adicional ({', '.join(dropped_explicit[:3])})."
+            if user_prompt_chars > 0
+            else f"Por el límite de {max_chars} caracteres de UdioAPI "
         )
+        preview_dropped = ", ".join(dropped_explicit[:4])
+        extra_more = f" (+{len(dropped_explicit) - 4} más)" if len(dropped_explicit) > 4 else ""
+        drop_note = f"{prefix_ctx}se omitieron elementos/progresiones adicionales ({preview_dropped}{extra_more})."
         compaction_notice = drop_note if not compaction_notice else f"{drop_note} {compaction_notice}"
     elif dropped_auto > 0 and not compaction_notice:
         compaction_notice = (
@@ -4475,26 +4555,23 @@ async def preview_parameters(
             ])
             or bool(re.search(r'\b(coro|coros|choir)\b', work_style.lower()))
         )
-        if final_lyrics:
-            chord_token_pattern = re.compile(r'^[A-G][b#]?(?:maj7|maj|min|m7|m|sus4|sus|dim|aug|7|9)?(?:\/[A-G][b#]?)?$', re.IGNORECASE)
-            extracted_chords = []
-            for line in final_lyrics.split("\n"):
-                stripped = line.strip()
-                if stripped.startswith("[") and stripped.endswith("]"):
-                    continue
-                words = stripped.split()
-                if words and all(chord_token_pattern.match(w) for w in words) and 1 <= len(words) <= 8:
-                    extracted_chords.extend(words)
-            if extracted_chords and "chord progression" not in work_style.lower():
-                prog_clause = f"chord progression: {' - '.join(extracted_chords[:12])}"
-                if parsed_style_context is not None:
-                    hc_list = list(parsed_style_context.get("harmony_clauses") or [])
-                    if not any("chord progression" in str(c).lower() for c in hc_list):
-                        hc_list.append(prog_clause)
+        if final_lyrics and chord_harmony_parser is not None:
+            lyr_harm = chord_harmony_parser.extract_and_clean_lyrics_harmony(final_lyrics)
+            if lyr_harm.get("has_chords"):
+                final_lyrics = lyr_harm["clean_lyrics"]
+                prompt_preview = final_lyrics[:200] + ("..." if len(final_lyrics) > 200 else "")
+                existing_hc = list((parsed_style_context or {}).get("harmony_clauses") or []) if isinstance(parsed_style_context, dict) else []
+                if lyr_harm["harmony_clauses"] and not chord_harmony_parser.style_already_has_harmony(work_style, existing_hc):
+                    if parsed_style_context is not None:
+                        hc_list = list(existing_hc)
+                        for cl in lyr_harm["harmony_clauses"]:
+                            if cl.lower() not in {str(x).lower() for x in hc_list}:
+                                hc_list.append(cl)
                         parsed_style_context = dict(parsed_style_context)
                         parsed_style_context["harmony_clauses"] = hc_list
-                else:
-                    work_style = f"{prog_clause}, {work_style}"
+                    else:
+                        harm_str = ", ".join(lyr_harm["harmony_clauses"])
+                        work_style = f"{harm_str}, {work_style}" if work_style.strip() else harm_str
 
     resolved = resolve_final_udio_style_pipeline(
         style=work_style,
@@ -6371,42 +6448,27 @@ async def run_transform_task(
             or bool(re.search(r'\b(coro|coros|choir)\b', style.lower()))
         )
 
-        # Limpieza inteligente defensiva: Si la letra contiene líneas de acordes sueltos (ej: D Bm G A),
-        # extraerlos para enriquecer el estilo armónico y evitar que la voz intente cantar las notas.
-        if final_lyrics:
-            raw_lines = final_lyrics.split("\n")
-            cleaned_lines = []
-            extracted_chords = []
-            chord_token_pattern = re.compile(r'^[A-G][b#]?(?:maj7|maj|min|m7|m|sus4|sus|dim|aug|7|9)?(?:\/[A-G][b#]?)?$', re.IGNORECASE)
-            for line in raw_lines:
-                stripped = line.strip()
-                if stripped.startswith("[") and stripped.endswith("]"):
-                    cleaned_lines.append(line)
-                    continue
-                words = stripped.split()
-                if words and all(chord_token_pattern.match(w) for w in words) and len(words) >= 1 and len(words) <= 8:
-                    extracted_chords.extend(words)
-                else:
-                    # Si tiene acordes inline tipo [D] o [Am7], removerlos sin borrar etiquetas estructurales ([Chorus], [Bridge], etc.)
-                    inline_cleaned = re.sub(
-                        r'\[[A-G][b#]?(?:maj7?|min7?|m7?|sus[24]?|dim7?|aug|add\d+|7|9|11|13)?(?:/[A-G][b#]?)?\]',
-                        '',
-                        line
-                    )
-                    cleaned_lines.append(inline_cleaned)
-            if extracted_chords and "chord progression" not in style.lower():
-                prog_str = " - ".join(extracted_chords[:12])
-                prog_clause = f"chord progression: {prog_str}"
-                if isinstance(style_context, dict):
-                    hc_list = list(style_context.get("harmony_clauses") or [])
-                    if not any("chord progression" in str(c).lower() for c in hc_list):
-                        hc_list.append(prog_clause)
+        # Limpieza inteligente defensiva unificada (paridad exacta con /api/preview_parameters):
+        # Si la letra contiene acordes encima de las palabras, intercalados en () o [], Markdown o notación latina,
+        # separarlos para evitar que la voz los cante e incorporar la progresión estructurada a STYLE FINAL.
+        if final_lyrics and chord_harmony_parser is not None:
+            lyr_harm = chord_harmony_parser.extract_and_clean_lyrics_harmony(final_lyrics)
+            if lyr_harm.get("has_chords"):
+                final_lyrics = lyr_harm["clean_lyrics"]
+                existing_hc = list(style_context.get("harmony_clauses") or []) if isinstance(style_context, dict) else []
+                if lyr_harm["harmony_clauses"] and not chord_harmony_parser.style_already_has_harmony(style, existing_hc):
+                    if isinstance(style_context, dict):
+                        hc_list = list(existing_hc)
+                        for cl in lyr_harm["harmony_clauses"]:
+                            if cl.lower() not in {str(x).lower() for x in hc_list}:
+                                hc_list.append(cl)
                         style_context = dict(style_context)
                         style_context["harmony_clauses"] = hc_list
-                else:
-                    style = f"{prog_clause}, {style}"
-                log_msg(f"Acordes detectados y sincronizados en la mezcla: {prog_str}")
-            final_lyrics = "\n".join(cleaned_lines)
+                    else:
+                        harm_str = ", ".join(lyr_harm["harmony_clauses"])
+                        style = f"{harm_str}, {style}" if style.strip() else harm_str
+                    prog_log = (lyr_harm.get("analysis") or {}).get("progressionText") or ", ".join(lyr_harm["harmony_clauses"])
+                    log_msg(f"Acordes detectados y sincronizados en la mezcla: {prog_log}")
 
         if final_lyrics:
             if obfuscate:
