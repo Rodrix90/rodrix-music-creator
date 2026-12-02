@@ -1,12 +1,24 @@
 import os
 import unittest
 from fastapi.testclient import TestClient
-from app import app, TASKS
+from app import app, TASKS, get_current_user
 
 class TestAudioAndDiagnostics(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        cls._prev_override = app.dependency_overrides.get(get_current_user)
+        app.dependency_overrides[get_current_user] = lambda: "rodryandy@gmail.com"
         cls.client = TestClient(app)
+        cls._injected_task_ids = []
+
+    @classmethod
+    def tearDownClass(cls):
+        for tid in getattr(cls, "_injected_task_ids", []):
+            TASKS.pop(tid, None)
+        if cls._prev_override is not None:
+            app.dependency_overrides[get_current_user] = cls._prev_override
+        else:
+            app.dependency_overrides.pop(get_current_user, None)
 
     def test_check_audio_compatibility_mp3(self):
         mp3_path = "tests/test_audio/test.mp3"
@@ -96,6 +108,7 @@ class TestAudioAndDiagnostics(unittest.TestCase):
 
     def test_diagnostic_report_catalog_rejection(self):
         test_task_id = "test-catalog-task-999"
+        self._injected_task_ids.append(test_task_id)
         TASKS[test_task_id] = {
             "id": test_task_id,
             "status": "ERROR",
@@ -133,6 +146,7 @@ class TestAudioAndDiagnostics(unittest.TestCase):
 
     def test_diagnostic_report_general_error(self):
         test_task_id = "test-general-error-555"
+        self._injected_task_ids.append(test_task_id)
         TASKS[test_task_id] = {
             "id": test_task_id,
             "status": "ERROR",
@@ -164,6 +178,7 @@ class TestAudioAndDiagnostics(unittest.TestCase):
 
     def test_task_status_endpoint_returns_id(self):
         test_task_id = "test-status-check-777"
+        self._injected_task_ids.append(test_task_id)
         TASKS[test_task_id] = {
             "status": "IN_PROGRESS",
             "logs": "Procesando...",
@@ -174,6 +189,15 @@ class TestAudioAndDiagnostics(unittest.TestCase):
         self.assertEqual(resp.status_code, 200)
         data = resp.json()
         self.assertEqual(data.get("id"), test_task_id)
+
+    def test_diagnostic_report_requires_auth(self):
+        prev = app.dependency_overrides.pop(get_current_user, None)
+        try:
+            resp = self.client.get("/api/diagnostic_report/some-task-id")
+            self.assertEqual(resp.status_code, 401)
+        finally:
+            if prev is not None:
+                app.dependency_overrides[get_current_user] = prev
 
 if __name__ == "__main__":
     unittest.main()

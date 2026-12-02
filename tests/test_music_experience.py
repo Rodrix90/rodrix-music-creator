@@ -99,7 +99,7 @@ class TestRodrixMusicExperienceBackend(unittest.TestCase):
         self.p_drive_sync = patch.object(
             rodrix_app,
             "_schedule_music_experience_drive_sync",
-            side_effect=lambda force=False: self.drive_sync_calls.append(force),
+            side_effect=lambda force=False, reason="update": self.drive_sync_calls.append((force, reason)),
         )
         self.p_store.start()
         self.p_lib.start()
@@ -222,8 +222,8 @@ class TestRodrixMusicExperienceBackend(unittest.TestCase):
         }
         r = self.client.put("/api/music-experience/playback-state", json=payload)
         self.assertEqual(r.status_code, 200)
-        # Guardar memoria de reproducción NO debe disparar escrituras a Google Drive
-        self.assertEqual(len(self.drive_sync_calls), 0)
+        # Guardar memoria de reproducción solo programa respaldo diferido/coalescido (force=False), nunca escritura forzada inmediata
+        self.assertEqual(self.drive_sync_calls, [(False, "playback_state")])
 
         r_get = self.client.get("/api/music-experience/state")
         ps = r_get.json()["state"]["playback_state"]
@@ -310,6 +310,88 @@ class TestRodrixMusicExperienceBackend(unittest.TestCase):
         rodrix_app.app.dependency_overrides.clear()
         unauth_client = TestClient(rodrix_app.app)
         self.assertEqual(unauth_client.get("/api/audio_file/trk_a1").status_code, 401)
+
+    def test_10_durable_persistence_v2_conflict_merge_and_empty_guard(self):
+        # 1. Schema v2 y guardia de estado vacío en arranque frío
+        self.assertEqual(music_experience.SCHEMA_VERSION, 2)
+        self.assertFalse(self.store.has_any_meaningful_data())
+
+        # 2. Fusión segura por sección entre dos dispositivos (sin perder favoritos ni playlists)
+        local_rec = {
+            "favorites": ["trk_a1"],
+            "favorites_updated_at": 2000.0,
+            "playlists": [{"id": "pl_old", "name": "Vieja", "track_ids": ["trk_a1"], "created_at": 100.0, "updated_at": 100.0}],
+            "playlists_updated_at": 100.0,
+            "history": [{"track_id": "trk_a1", "played_at": 1500.0, "position_sec": 10.0}],
+            "history_updated_at": 1500.0,
+            "playback_state": {"track_id": "trk_a1", "position_sec": 12.0, "updated_at": 1200.0},
+            "playback_state_updated_at": 1200.0,
+            "revision": 3,
+            "updated_at": 2000.0,
+        }
+        cloud_rec = {
+            "favorites": [],
+            "favorites_updated_at": 500.0,
+            "playlists": [{"id": "pl_new", "name": "Nueva en Nube", "track_ids": ["trk_a2"], "created_at": 1800.0, "updated_at": 1800.0}],
+            "playlists_updated_at": 1800.0,
+            "history": [{"track_id": "trk_a2", "played_at": 1900.0, "position_sec": 44.0}],
+            "history_updated_at": 1900.0,
+            "playback_state": {"track_id": "trk_a2", "position_sec": 88.5, "updated_at": 1950.0},
+            "playback_state_updated_at": 1950.0,
+            "revision": 4,
+            "updated_at": 1950.0,
+        }
+        merged = music_experience.merge_user_records(local_rec, cloud_rec, "usera@example.com")
+        # Conserva favoritos más recientes del local + playlists, historial y playback más recientes de la nube (LWW por sección sin resurrección)
+        self.assertEqual(merged["favorites"], ["trk_a1"])
+        self.assertEqual([p["id"] for p in merged["playlists"]], ["pl_new"])
+        self.assertEqual(merged["playback_state"]["track_id"], "trk_a2")
+        self.assertEqual([h["track_id"] for h in merged["history"]], ["trk_a2"])
+        self.assertGreaterEqual(merged["revision"], 4)
+
+        # 3. Al fusionar snapshot cloud sobre BD vacía, queda poblado y no se sobrescribe vacío
+        merged_all = self.store.merge_cloud_snapshot({"usera@example.com": cloud_rec})
+        self.assertIn("usera@example.com", merged_all)
+        self.assertTrue(self.store.has_any_meaningful_data())
+        snap = self.store.load_all_users()
+        self.assertIn("usera@example.com", snap)
+        self.assertEqual(snap["usera@example.com"]["version"], 2)
+
+    def test_11_audio_range_416_apk_headers_and_health_metadata(self):
+        track_file = os.path.join(self.tmpdir.name, "trk_a1.mp3")
+        with open(track_file, "wb") as f:
+            f.write(b"ID3-RANGE-AUDIO-" * 128)  # 2048 bytes
+
+        with patch.object(rodrix_app, "TRACKS_DIR", self.tmpdir.name), \
+             patch.object(rodrix_app, "user_has_drive_permission", return_value=True):
+            # Rango fuera de límites -> 416 Range Not Satisfiable
+            r_416 = self.client.get("/api/audio_file/trk_a1", headers={"Range": "bytes=99999-100050"})
+            self.assertEqual(r_416.status_code, 416)
+
+        # /api/download/apk cabeceras de versión y no-cache + Range 206
+        apk_path = os.path.join(BASE_DIR, "Rodrix_Music_Creator.apk")
+        if os.path.exists(apk_path):
+            r_apk = self.client.get("/api/download/apk", headers={"Range": "bytes=0-3"})
+            self.assertEqual(r_apk.status_code, 206)
+            self.assertEqual(r_apk.content, b"PK\x03\x04")
+            self.assertEqual(r_apk.headers.get("x-rodrix-apk-version"), "2.1.0")
+            self.assertEqual(r_apk.headers.get("x-rodrix-apk-version-code"), "3")
+            self.assertIn("no-store", r_apk.headers.get("cache-control", "").lower())
+
+        # /api/health expone telemetría no sensible de music_experience y versión APK
+        r_health = self.client.get("/api/health")
+        self.assertEqual(r_health.status_code, 200)
+        h = r_health.json()
+        mx = h.get("music_experience", {})
+        self.assertEqual(mx.get("schema_version"), 2)
+        self.assertEqual(mx.get("apk_version"), "2.1.0")
+        self.assertEqual(mx.get("apk_version_code"), 3)
+        # Nunca filtrar secretos, tokens ni cookies en /api/health
+        h_text = json.dumps(h)
+        self.assertNotIn("session=", h_text.lower())
+        self.assertNotIn("ya29.", h_text)
+        self.assertNotIn("1//0", h_text)
+        self.assertNotIn("Bearer ", h_text)
 
 
 class TestRodrixMusicExperienceFrontendAndAndroid(unittest.TestCase):
@@ -608,6 +690,286 @@ process.exit(0);
         self.assertNotIn("udioapi.pro", mx_py.lower())
         self.assertNotIn("fluidsynth", mx_py.lower())
         self.assertNotIn("sf2", mx_py.lower())
+
+    def test_12_js_native_bridge_v21_exclusive_sync_and_errors(self):
+        with open(INDEX_HTML_PATH, "r", encoding="utf-8") as f:
+            html = f.read()
+
+        # Verificar que el botón de diagnóstico Android y el playhead nativo de waveform existan en el código
+        self.assertIn('id="androidDiagExportBtn"', html)
+        self.assertIn("GlobalAudioController.isNativeMode()", html)
+
+        controller_js = _extract_controller_js(html)
+        node_script = (
+            """
+const listeners = {};
+const elements = {};
+function makeEl(id) {
+  if (!elements[id]) {
+    elements[id] = {
+      id, style: {}, dataset: {}, innerHTML: '', textContent: '', value: '', disabled: false,
+      classList: {
+        _set: new Set(),
+        add(c){ this._set.add(c); },
+        remove(c){ this._set.delete(c); },
+        toggle(c, f){ if (f === undefined) { if (this._set.has(c)) this._set.delete(c); else this._set.add(c); } else if (f) this._set.add(c); else this._set.delete(c); },
+        contains(c){ return this._set.has(c); }
+      },
+      addEventListener(ev, fn){ (listeners[id + ':' + ev] ||= []).push(fn); },
+      setAttribute(){},
+      removeAttribute(k){ if (k === 'src') this.src = ''; },
+      querySelector(){ return null; },
+      querySelectorAll(){ return []; },
+      appendChild(){},
+      removeChild(){},
+      get firstChild(){ return null; },
+      getBoundingClientRect(){ return { left: 0, width: 100 }; },
+      pause(){},
+      load(){},
+      play(){ audioPlayCalls++; return Promise.resolve(); },
+      buffered: { length: 0 },
+      currentTime: 0,
+      duration: 180,
+      volume: 0.9,
+      muted: false,
+      src: ''
+    };
+  }
+  return elements[id];
+}
+let audioPlayCalls = 0;
+let toasts = [];
+let logoutLink = makeEl('logoutLink');
+
+global.window = global;
+global.window.addEventListener = () => {};
+global.location = { origin: 'https://rodrix-music-creator.onrender.com' };
+Object.defineProperty(global, 'navigator', {
+  value: { onLine: true, mediaSession: { setActionHandler(){}, setPositionState(){} } },
+  configurable: true
+});
+global.MediaMetadata = function(o){ return o; };
+global.localStorage = { _m: {}, getItem(k){ return this._m[k] ?? null; }, setItem(k,v){ this._m[k] = String(v); }, removeItem(k){ delete this._m[k]; } };
+global.fetch = () => Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
+global.showToast = (msg, kind) => { toasts.push({ msg, kind }); };
+global.previewUrl = (t) => '/api/audio_file/' + t.id;
+global.document = {
+  readyState: 'complete',
+  hidden: false,
+  body: makeEl('body'),
+  activeElement: null,
+  getElementById: (id) => makeEl(id),
+  createElement: (tag) => makeEl('dyn_' + tag + '_' + Math.random()),
+  querySelectorAll: (sel) => (sel === 'a[href="/api/logout"]' ? [logoutLink] : []),
+  addEventListener: () => {}
+};
+global.RodrixMusicExperience = {
+  recordHistory() {},
+  syncPlayerFavoriteButtons() {},
+  clearLocalCache() {}
+};
+global.$ = (id) => {
+  const el = makeEl(id);
+  if (id === 'libList') el._allTracks = tracks;
+  return el;
+};
+
+const tracks = [
+  { id: 't1', title: 'Uno', duration: 180 },
+  { id: 't2', title: 'Dos', duration: 190 },
+  { id: 't3', title: 'Tres', duration: 200 },
+  { id: 't4', title: 'Cuatro', duration: 210 }
+];
+
+let calls = { load: [], sync: [], next: 0, prev: 0, playIdx: [], shuffleArgs: [], logout: 0, diagExport: 0 };
+let bridgeOk = true;
+global.AndroidMediaBridge = {
+  isAvailable: () => bridgeOk,
+  isEngineReady: () => bridgeOk,
+  getStateJson: () => '',
+  loadQueueAndPlay: (p) => { calls.load.push(JSON.parse(p)); },
+  syncQueuePreservingCurrent: (p) => { calls.sync.push(JSON.parse(p)); },
+  play: () => {},
+  pause: () => {},
+  seekTo: () => {},
+  playIndex: (i) => { calls.playIdx.push(i); },
+  next: () => { calls.next++; },
+  previous: () => { calls.prev++; },
+  setShuffle: (b) => { calls.shuffleArgs.push(b); },
+  setRepeatMode: () => {},
+  setVolume: () => {},
+  setSleepTimer: () => {},
+  stopAndClear: () => {},
+  onLogout: () => { calls.logout++; },
+  exportDiagnosticsReport: () => { calls.diagExport++; }
+};
+"""
+            + controller_js
+            + """
+GlobalAudioController.init();
+
+// 1. Play en modo nativo: carga cola con shuffle=false (evita doble shuffle) y 0 llamadas a audioEl.play()
+GlobalAudioController.playTrack(tracks[0], tracks);
+const loadCountAfterPlay = calls.load.length;
+const loadShuffleFlag = calls.load[0].shuffle;
+
+// 2. Mutaciones de cola sincronizan vía syncQueuePreservingCurrent sin recargar la pista
+GlobalAudioController.playNext(tracks[3]);
+GlobalAudioController.addToQueue(tracks[2]);
+GlobalAudioController.moveQueueItem(1, 1);
+GlobalAudioController.toggleShuffle(true);
+const loadCountAfterMutations = calls.load.length;
+const syncCountAfterMutations = calls.sync.length;
+const shuffleSentToExo = calls.shuffleArgs[calls.shuffleArgs.length - 1];
+
+// 3. nextTrack / prevTrack / playQueueIndex delegan al puente nativo sin loadQueueAndPlay
+GlobalAudioController.nextTrack();
+GlobalAudioController.prevTrack();
+GlobalAudioController.playQueueIndex(2);
+const loadCountAfterNav = calls.load.length;
+
+// 4. _onNativeState respeta seq monotónico, sincroniza temporizador, conserva shuffle=true y activa mini-player
+GlobalAudioController._onNativeState({
+  seq: 10, status: 'playing', trackId: 't2', currentTimeSec: 42.5, durationSec: 190,
+  queueIndex: 1, shuffle: false, repeatMode: 'all', sleepTimerMode: 'end_of_track',
+  controllerConnected: true, foregroundActive: true
+});
+const timeAtSeq10 = GlobalAudioController.getCurrentTime();
+const shufflePreserved = GlobalAudioController.getState().shuffle;
+const sleepModeSynced = GlobalAudioController.getState().sleepTimer.mode;
+const miniActive = elements['globalMiniPlayer'].classList.contains('active');
+// Paquete fuera de orden (seq 5 < 10) debe ser descartado
+GlobalAudioController._onNativeState({ seq: 5, status: 'paused', trackId: 't1', currentTimeSec: 1.0 });
+const timeAfterStaleSeq = GlobalAudioController.getCurrentTime();
+
+// 5. restorePlaybackMemory NO sobrescribe reproducción nativa activa
+const restoreIgnoredWhileNative = GlobalAudioController.restorePlaybackMemory(
+  { track_id: 't4', position_sec: 99, updated_at: Date.now() / 1000 + 60 },
+  tracks
+);
+
+// 6. Exportación de diagnóstico y limpieza al cerrar sesión
+const diagBtnVisible = elements['androidDiagExportBtn'].style.display === 'inline-flex';
+GlobalAudioController.exportAndroidDiagnostics();
+(listeners['logoutLink:click'] || []).forEach(fn => fn());
+
+// 7. Fallo explícito del puente Android (isAvailable=false): error visible, CERO fallback silencioso a HTML5 audio
+bridgeOk = false;
+const playsBeforeFailure = audioPlayCalls;
+GlobalAudioController.playTrack(tracks[0], tracks);
+const statusOnBridgeFailure = GlobalAudioController.getState().status;
+const zeroSilentFallback = (audioPlayCalls === playsBeforeFailure);
+
+process.stdout.write(JSON.stringify({
+  isNativeMode: GlobalAudioController.isNativeMode(),
+  loadCountAfterPlay,
+  loadShuffleFlag,
+  loadCountAfterMutations,
+  syncCountAfterMutations,
+  shuffleSentToExo,
+  nextCalls: calls.next,
+  prevCalls: calls.prev,
+  playIdxCalls: calls.playIdx,
+  loadCountAfterNav,
+  timeAtSeq10,
+  timeAfterStaleSeq,
+  shufflePreserved,
+  sleepModeSynced,
+  miniActive,
+  restoreIgnoredWhileNative,
+  diagBtnVisible,
+  diagExportCalls: calls.diagExport,
+  logoutCalls: calls.logout,
+  statusOnBridgeFailure,
+  zeroSilentFallback,
+  totalAudioPlayCalls: audioPlayCalls
+}));
+process.exit(0);
+"""
+        )
+
+        proc = subprocess.run(
+            ["node"],
+            input=node_script,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=True,
+            timeout=20,
+        )
+        out = json.loads(proc.stdout)
+        self.assertEqual(out["loadCountAfterPlay"], 1)
+        self.assertFalse(out["loadShuffleFlag"])
+        self.assertEqual(out["loadCountAfterMutations"], 1)
+        self.assertGreaterEqual(out["syncCountAfterMutations"], 4)
+        self.assertFalse(out["shuffleSentToExo"])
+        self.assertEqual(out["nextCalls"], 1)
+        self.assertEqual(out["prevCalls"], 1)
+        self.assertEqual(out["playIdxCalls"], [2])
+        self.assertEqual(out["loadCountAfterNav"], 1)
+        self.assertAlmostEqual(out["timeAtSeq10"], 42.5, places=1)
+        self.assertAlmostEqual(out["timeAfterStaleSeq"], 42.5, places=1)
+        self.assertTrue(out["shufflePreserved"])
+        self.assertEqual(out["sleepModeSynced"], "end_of_track")
+        self.assertTrue(out["miniActive"])
+        self.assertFalse(out["restoreIgnoredWhileNative"])
+        self.assertTrue(out["diagBtnVisible"])
+        self.assertEqual(out["diagExportCalls"], 1)
+        self.assertEqual(out["logoutCalls"], 1)
+        self.assertEqual(out["statusOnBridgeFailure"], "error")
+        self.assertTrue(out["zeroSilentFallback"])
+        self.assertEqual(out["totalAudioPlayCalls"], 0)
+
+    def test_13_android_v21_source_and_repo_mirror_integrity(self):
+        repo_android = os.path.join(BASE_DIR, "android")
+        self.assertTrue(os.path.isdir(repo_android), "El código fuente Android debe estar versionado en android/")
+
+        required_files = [
+            "build.gradle",
+            "settings.gradle",
+            "gradle.properties",
+            "gradlew",
+            "gradlew.bat",
+            ".gitignore",
+            "README_BUILD.md",
+            "ARCHITECTURE.md",
+            os.path.join("app", "build.gradle"),
+            os.path.join("app", "src", "main", "AndroidManifest.xml"),
+            os.path.join("app", "src", "main", "res", "drawable", "ic_stat_rodrix_music.xml"),
+            os.path.join("app", "src", "main", "java", "com", "rodrix", "musiccreator", "MainActivity.java"),
+            os.path.join("app", "src", "main", "java", "com", "rodrix", "musiccreator", "RodrixPlaybackService.java"),
+            os.path.join("app", "src", "main", "java", "com", "rodrix", "musiccreator", "CookieRedirectSafeDataSource.java"),
+            os.path.join("app", "src", "main", "java", "com", "rodrix", "musiccreator", "RodrixPlaybackDiagnostics.java"),
+            os.path.join("app", "src", "test", "java", "com", "rodrix", "musiccreator", "PlaybackLogicTest.java"),
+        ]
+        for rel in required_files:
+            self.assertTrue(os.path.exists(os.path.join(repo_android, rel)), f"Falta archivo Android versionado: {rel}")
+
+        # Prohibido versionar local.properties o keystores
+        self.assertFalse(os.path.exists(os.path.join(repo_android, "local.properties")))
+        for root, _, files in os.walk(repo_android):
+            for fn in files:
+                self.assertFalse(fn.endswith((".jks", ".keystore", ".p12")), f"Archivo sensible prohibido en android/: {fn}")
+
+        with open(os.path.join(repo_android, "app", "build.gradle"), "r", encoding="utf-8") as f:
+            gradle = f.read()
+        with open(os.path.join(repo_android, "app", "src", "main", "AndroidManifest.xml"), "r", encoding="utf-8") as f:
+            manifest = f.read()
+        with open(os.path.join(repo_android, "app", "src", "main", "java", "com", "rodrix", "musiccreator", "RodrixPlaybackService.java"), "r", encoding="utf-8") as f:
+            service = f.read()
+        with open(os.path.join(repo_android, "app", "src", "main", "java", "com", "rodrix", "musiccreator", "MainActivity.java"), "r", encoding="utf-8") as f:
+            activity = f.read()
+
+        self.assertIn("versionCode 3", gradle)
+        self.assertIn('versionName "2.1.0"', gradle)
+        self.assertIn("android.media.browse.MediaBrowserService", manifest)
+        self.assertIn("ACTION_PREPARE_FOREGROUND", service)
+        self.assertIn("addSession(mediaSession)", service)
+        self.assertIn("DefaultMediaNotificationProvider", service)
+        self.assertIn("ACTION_REPLACE_QUEUE_KEEPING_CURRENT", service)
+        self.assertIn("ensureServiceStartedForPlayback", activity)
+        self.assertIn("isTrustedOriginUrl", activity)
+        self.assertIn("CookieManager.getInstance().flush()", activity)
 
 
 if __name__ == "__main__":
