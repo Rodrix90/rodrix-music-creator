@@ -1,0 +1,24 @@
+# Build outputs & Gradle cache
+.gradle/
+build/
+app/build/
+captures/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Local environment & IDE
+local.properties
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Signing secrets (never commit keystores or credentials)
+*.jks
+*.keystore
+*.p12
+*.pem
+keystore.properties
+google-services.json
