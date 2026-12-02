@@ -1,5 +1,20 @@
 # Changelog — Rodrix Music Creator 4.0 / Rodrix Music Experience
 
+## [2.1.1] - 2026-12-02
+
+### Hotfix Favoritos y Persistencia Music Experience (sin requerir reinstalar APK 2.1.0)
+- **Causa raíz corregida en `app.py`**:
+  - `MUSIC_EXPERIENCE_STORE` usaba `lambda: SQLITE_DB_PATH` (símbolo inexistente → `NameError: name 'SQLITE_DB_PATH' is not defined` en cada escritura en producción, provocando HTTP 500 y reversión optimista inmediata del corazón al marcar Favoritos). Corregido a `music_experience.MusicExperienceStore(_get_db_path)` y expuesto indicador booleano `music_experience.store_ready` en `/api/health`.
+- **Operación idempotente de Favoritos y respaldo durable (`music_experience.py`, `app.py`)**:
+  - Agregado `set_favorite(owner_email, track_id, is_favorite: bool)` idempotente (repetir `{track_id, is_favorite: true}` nunca quita la canción de Favoritos) y endpoint REST `PUT /api/music-experience/favorites/{track_id}`, preservando compatibilidad total con `POST /api/music-experience/favorites/toggle`.
+  - Respuestas enriquecidas ahora incluyen `version`, `revision`, `updated_at`, `favorites_updated_at` y cabecera `Cache-Control: no-store, no-cache, must-revalidate`.
+  - Los cambios en Favoritos disparan respaldo coalescido en Google Drive (`force=True`, debounce trailing-edge 3s) sin escrituras redundantes.
+- **Protección contra respuestas fuera de orden y sincronización universal (`index.html`)**:
+  - `RodrixMusicExperience` ahora envía estado explícito idempotente `{ track_id, is_favorite }`, protege mutaciones en vuelo (`pendingFavOps`), descarta snapshots antiguos (`revision` / `favorites_updated_at`), evita doble disparo accidental (<220ms), fuerza `cache: 'no-store'` y sincroniza todos los corazones en Biblioteca, Favoritos, Minirreproductor y Reproductor Expandido sin alterar el diseño visual ni la reproducción.
+  - Compatible directamente con el **APK Android 2.1.0 (`versionCode 3`)** (cuya WebView utiliza `WebSettings.LOAD_NO_CACHE` y `clearCache(true)`).
+- **Pruebas de regresión (`tests/test_favorites_regression.py`)**:
+  - Incorporada suite dedicada de 20 escenarios sobre el `MUSIC_EXPERIENCE_STORE` real de `app.py`, persistencia 5s/30s/120s, duplicados, respuestas fuera de orden, fallos de red, Google Drive, backups desactualizados, reinicio de backend, aislamiento por usuario y coexistencia con `AndroidMediaBridge`.
+
 ## [2.1.0] - 2026-12-01
 
 ### Android Background Playback & Native Media3 Engine (`versionCode 3`)

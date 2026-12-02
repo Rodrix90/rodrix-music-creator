@@ -356,8 +356,8 @@ class MusicExperienceStore:
                     prev = records.get(email)
                     if not prev or norm["updated_at"] >= prev["updated_at"]:
                         records[email] = norm
-            except Exception:
-                pass
+            except Exception as e:
+                print(f"[MUSIC_EXPERIENCE] Aviso leyendo SQLite en load_all_users: {e}")
             finally:
                 if conn:
                     try:
@@ -381,8 +381,8 @@ class MusicExperienceStore:
                 row = cur.fetchone()
                 if row and row[0]:
                     return _normalize_user_record(email, json.loads(row[0]))
-            except Exception:
-                pass
+            except Exception as e:
+                print(f"[MUSIC_EXPERIENCE] Aviso leyendo SQLite en get_user_state: {e}")
             finally:
                 if conn:
                     try:
@@ -463,7 +463,8 @@ class MusicExperienceStore:
                         (email, json.dumps(resolved, ensure_ascii=False), resolved["updated_at"]),
                     )
                     conn.execute("COMMIT")
-                except Exception:
+                except Exception as e:
+                    print(f"[MUSIC_EXPERIENCE] Aviso escribiendo SQLite en merge_cloud_snapshot: {e}")
                     if conn:
                         try:
                             conn.execute("ROLLBACK")
@@ -480,23 +481,31 @@ class MusicExperienceStore:
 
     # ---------- OPERACIONES DE DOMINIO (REFERENCIA-ONLY, NO DESTRUCTIVAS) ----------
 
+    def set_favorite(self, owner_email: str, track_id: str, is_favorite: bool) -> Tuple[bool, Dict[str, Any]]:
+        """Establece de forma idempotente el estado favorito de una pista (repetir la operación jamás invierte el estado)."""
+        tid = str(track_id or "").strip()
+        if not tid:
+            raise ValueError("track_id inválido")
+        desired = bool(is_favorite)
+        with _STATE_LOCK:
+            st = self.get_user_state(owner_email)
+            favs = [x for x in list(st["favorites"]) if x != tid]
+            if desired:
+                favs.insert(0, tid)
+            prev_ts = float(st.get("favorites_updated_at") or 0.0)
+            st["favorites"] = favs
+            st["favorites_updated_at"] = max(time.time(), prev_ts + 0.0001)
+            saved = self.save_user_state(owner_email, st)
+            return desired, saved
+
     def toggle_favorite(self, owner_email: str, track_id: str) -> Tuple[bool, Dict[str, Any]]:
         tid = str(track_id or "").strip()
         if not tid:
             raise ValueError("track_id inválido")
         with _STATE_LOCK:
             st = self.get_user_state(owner_email)
-            favs = list(st["favorites"])
-            if tid in favs:
-                favs = [x for x in favs if x != tid]
-                is_fav = False
-            else:
-                favs.insert(0, tid)
-                is_fav = True
-            st["favorites"] = favs
-            st["favorites_updated_at"] = time.time()
-            saved = self.save_user_state(owner_email, st)
-            return is_fav, saved
+            desired = tid not in st["favorites"]
+            return self.set_favorite(owner_email, tid, desired)
 
     def create_playlist(self, owner_email: str, name: str, track_ids: Optional[Iterable[str]] = None) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         clean_name = _clean_playlist_name(name)
@@ -728,6 +737,10 @@ def build_enriched_experience_response(
 
     return {
         "owner_email": user_state.get("owner_email"),
+        "version": int(user_state.get("version") or SCHEMA_VERSION),
+        "revision": int(user_state.get("revision") or 0),
+        "updated_at": float(user_state.get("updated_at") or 0.0),
+        "favorites_updated_at": float(user_state.get("favorites_updated_at") or 0.0),
         "favorites": valid_favorites,
         "playlists": enriched_playlists,
         "history": enriched_history,

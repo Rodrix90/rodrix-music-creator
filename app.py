@@ -2249,7 +2249,7 @@ async def gdrive_sync_users_from_cloud():
             print(f"[GDRIVE] Error restaurando usuarios desde Google Drive: {e}")
 
 MUSIC_EXPERIENCE_STORE = (
-    music_experience.MusicExperienceStore(lambda: SQLITE_DB_PATH)
+    music_experience.MusicExperienceStore(_get_db_path)
     if music_experience is not None
     else None
 )
@@ -7746,7 +7746,10 @@ async def api_get_music_experience_state(current_user: str = Depends(get_current
     accessible = _get_accessible_library_tracks_for_user(current_user)
     raw_state = MUSIC_EXPERIENCE_STORE.get_user_state(current_user)
     enriched = music_experience.build_enriched_experience_response(raw_state, accessible)
-    return JSONResponse(content={"status": "success", "state": enriched})
+    return JSONResponse(
+        content={"status": "success", "state": enriched},
+        headers={"Cache-Control": "no-store, no-cache, must-revalidate"},
+    )
 
 @app.post("/api/music-experience/favorites/toggle")
 async def api_toggle_favorite(request: Request, current_user: str = Depends(get_current_user)):
@@ -7757,10 +7760,40 @@ async def api_toggle_favorite(request: Request, current_user: str = Depends(get_
     if not tid:
         raise HTTPException(status_code=400, detail="track_id requerido.")
     valid_ids, accessible = _validate_user_track_ids(current_user, [tid])
-    is_fav, updated = MUSIC_EXPERIENCE_STORE.toggle_favorite(current_user, valid_ids[0])
-    _schedule_music_experience_drive_sync(force=False)
+    explicit_fav = (data or {}).get("is_favorite")
+    if isinstance(explicit_fav, bool):
+        is_fav, updated = MUSIC_EXPERIENCE_STORE.set_favorite(current_user, valid_ids[0], explicit_fav)
+    else:
+        is_fav, updated = MUSIC_EXPERIENCE_STORE.toggle_favorite(current_user, valid_ids[0])
+    _schedule_music_experience_drive_sync(force=True, reason="favorites")
     enriched = music_experience.build_enriched_experience_response(updated, accessible)
-    return JSONResponse(content={"status": "success", "is_favorite": is_fav, "state": enriched})
+    return JSONResponse(
+        content={"status": "success", "is_favorite": is_fav, "state": enriched},
+        headers={"Cache-Control": "no-store, no-cache, must-revalidate"},
+    )
+
+@app.put("/api/music-experience/favorites/{track_id}")
+async def api_set_favorite(track_id: str, request: Request, current_user: str = Depends(get_current_user)):
+    """Operación idempotente explícita para establecer el estado de favorito sin inversiones accidentales."""
+    if MUSIC_EXPERIENCE_STORE is None or music_experience is None:
+        raise HTTPException(status_code=503, detail="Módulo Rodrix Music Experience no disponible.")
+    tid = str(track_id or "").strip()
+    if not tid:
+        raise HTTPException(status_code=400, detail="track_id requerido.")
+    try:
+        data = await request.json()
+    except Exception:
+        data = {}
+    if not isinstance(data, dict) or not isinstance(data.get("is_favorite"), bool):
+        raise HTTPException(status_code=400, detail="is_favorite booleano requerido.")
+    valid_ids, accessible = _validate_user_track_ids(current_user, [tid])
+    is_fav, updated = MUSIC_EXPERIENCE_STORE.set_favorite(current_user, valid_ids[0], data["is_favorite"])
+    _schedule_music_experience_drive_sync(force=True, reason="favorites")
+    enriched = music_experience.build_enriched_experience_response(updated, accessible)
+    return JSONResponse(
+        content={"status": "success", "is_favorite": is_fav, "state": enriched},
+        headers={"Cache-Control": "no-store, no-cache, must-revalidate"},
+    )
 
 @app.post("/api/music-experience/playlists")
 async def api_create_playlist(request: Request, current_user: str = Depends(get_current_user)):
@@ -7974,6 +8007,11 @@ async def api_health_check():
         },
         "music_experience": {
             "enabled": MUSIC_EXPERIENCE_STORE is not None,
+            "store_ready": bool(
+                MUSIC_EXPERIENCE_STORE is not None
+                and callable(getattr(MUSIC_EXPERIENCE_STORE, "_get_db_path", None))
+                and bool(MUSIC_EXPERIENCE_STORE._get_db_path())
+            ),
             "schema_version": getattr(music_experience, "SCHEMA_VERSION", 2) if music_experience is not None else 0,
             "cloud_hydrated": _MUSIC_EXP_CLOUD_HYDRATED,
             "apk_version": RODRIX_APK_VERSION_NAME,

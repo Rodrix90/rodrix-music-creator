@@ -12034,6 +12034,11 @@ window.RodrixMusicExperience = (function() {
     playlists: [],
     history: [],
     playback_state: null,
+    serverRevision: 0,
+    favoritesUpdatedAt: 0,
+    favOpSeq: 0,
+    pendingFavOps: new Map(),
+    lastFavToggleMs: new Map(),
     pickerTrackIds: [],
     pickerTitle: 'Agregar a lista de reproducción',
     lastRecordedTrackId: null,
@@ -12099,9 +12104,47 @@ window.RodrixMusicExperience = (function() {
     try { localStorage.removeItem(CACHE_KEY); } catch (e) {}
   }
 
-  function applyServerState(st) {
+  function applyPendingFavoriteOverlay(baseFavorites) {
+    let nextFavs = Array.isArray(baseFavorites) ? baseFavorites.map(String) : [];
+    mxState.pendingFavOps.forEach((op, tid) => {
+      if (op.desiredFav) {
+        if (!nextFavs.includes(tid)) nextFavs = [tid, ...nextFavs];
+      } else {
+        nextFavs = nextFavs.filter(x => x !== tid);
+      }
+    });
+    return nextFavs;
+  }
+
+  function applyServerState(st, opts = {}) {
     if (!st || typeof st !== 'object') return;
-    mxState.favorites = Array.isArray(st.favorites) ? st.favorites.map(String) : [];
+    const incomingRev = (typeof st.revision === 'number' && isFinite(st.revision)) ? st.revision : 0;
+    const incomingFavTs = (typeof st.favorites_updated_at === 'number' && isFinite(st.favorites_updated_at)) ? st.favorites_updated_at : 0;
+
+    // Descartar respuestas HTTP fuera de orden (revisión menor a la ya confirmada)
+    if (!opts.force && incomingRev > 0 && mxState.serverRevision > 0 && incomingRev < mxState.serverRevision) {
+      return;
+    }
+    if (incomingRev > mxState.serverRevision) {
+      mxState.serverRevision = incomingRev;
+    }
+
+    // Proteger Favoritos contra snapshots antiguos o respuestas concurrentes de historial/estado
+    const canAcceptFavorites = Boolean(
+      opts.fromFavoriteMutation ||
+      opts.force ||
+      incomingFavTs === 0 ||
+      incomingFavTs >= mxState.favoritesUpdatedAt
+    );
+    if (canAcceptFavorites && Array.isArray(st.favorites)) {
+      if (incomingFavTs > mxState.favoritesUpdatedAt) {
+        mxState.favoritesUpdatedAt = incomingFavTs;
+      }
+      mxState.favorites = applyPendingFavoriteOverlay(st.favorites);
+    } else if (mxState.pendingFavOps.size > 0) {
+      mxState.favorites = applyPendingFavoriteOverlay(mxState.favorites);
+    }
+
     mxState.playlists = Array.isArray(st.playlists) ? st.playlists : [];
     mxState.history = Array.isArray(st.history) ? st.history : [];
     if (st.playback_state && typeof st.playback_state === 'object') {
@@ -12117,7 +12160,7 @@ window.RodrixMusicExperience = (function() {
     if (mxState.loading) return;
     mxState.loading = true;
     try {
-      const res = await fetch('/api/music-experience/state');
+      const res = await fetch('/api/music-experience/state', { cache: 'no-store' });
       if (res.status === 401) return;
       if (!res.ok) return;
       const data = await res.json();
@@ -12173,15 +12216,25 @@ window.RodrixMusicExperience = (function() {
     if (cPl) cPl.textContent = String(mxState.playlists.length);
     if (cHis) cHis.textContent = String(histValidCount);
 
-    // Sincronizar corazones en tarjetas de biblioteca
+    // Sincronizar corazones en tarjetas de biblioteca y cualquier vista que referencie data-fav-track-id
     document.querySelectorAll('.track[data-id]').forEach(card => {
       const tid = card.dataset.id;
       const favBtn = card.querySelector('.fav-btn');
       if (!favBtn) return;
       const fav = isFavorite(tid);
       favBtn.classList.toggle('is-fav', fav);
+      favBtn.setAttribute('aria-pressed', fav ? 'true' : 'false');
       favBtn.title = fav ? 'Quitar de Favoritos' : 'Marcar como Favorito';
       const icon = favBtn.querySelector('i');
+      if (icon) icon.className = fav ? 'ph-fill ph-heart' : 'ph ph-heart';
+    });
+    document.querySelectorAll('[data-fav-track-id]').forEach(btn => {
+      const tid = btn.getAttribute('data-fav-track-id');
+      const fav = isFavorite(tid);
+      btn.classList.toggle('mx-fav-active', fav);
+      btn.classList.toggle('is-fav', fav);
+      btn.setAttribute('aria-pressed', fav ? 'true' : 'false');
+      const icon = btn.querySelector('i');
       if (icon) icon.className = fav ? 'ph-fill ph-heart' : 'ph ph-heart';
     });
 
@@ -12210,41 +12263,80 @@ window.RodrixMusicExperience = (function() {
     });
   }
 
-  async function toggleFavorite(trackId) {
+  async function setFavorite(trackId, desiredFavorite) {
     const tid = String(trackId || '').trim();
-    if (!tid) return;
+    if (!tid) return false;
+    const desired = Boolean(desiredFavorite);
     const wasFav = isFavorite(tid);
-    // Actualización optimista inmediata
-    if (wasFav) {
-      mxState.favorites = mxState.favorites.filter(x => x !== tid);
-    } else {
+    const opId = ++mxState.favOpSeq;
+
+    mxState.pendingFavOps.set(tid, { opId, desiredFav: desired, prevFav: wasFav });
+
+    // Actualización optimista inmediata con estado explícito (idempotente)
+    if (desired) {
       mxState.favorites = [tid, ...mxState.favorites.filter(x => x !== tid)];
+    } else {
+      mxState.favorites = mxState.favorites.filter(x => x !== tid);
     }
     updateCountsAndIcons();
-    if (mxState.activeTab === 'favorites') renderFavoritesPanel();
-    if (mxState.activeTab === 'playlists' && mxState.selectedPlaylistId) renderPlaylistsPanel();
+    renderActiveSubtab();
 
     try {
       const res = await fetch('/api/music-experience/favorites/toggle', {
         method: 'POST',
+        cache: 'no-store',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ track_id: tid })
+        body: JSON.stringify({ track_id: tid, is_favorite: desired })
       });
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const data = await res.json();
-      if (data && data.state) applyServerState(data.state);
-      showToast(data.is_favorite ? 'Agregada a Favoritos ❤️' : 'Quitada de Favoritos', 'info');
-    } catch (e) {
-      // Revertir en caso de fallo
-      if (wasFav) {
-        mxState.favorites = [tid, ...mxState.favorites.filter(x => x !== tid)];
-      } else {
-        mxState.favorites = mxState.favorites.filter(x => x !== tid);
+
+      // Si el usuario emitió otra acción posterior sobre la misma pista, descartar esta respuesta antigua
+      const activeOp = mxState.pendingFavOps.get(tid);
+      if (!activeOp || activeOp.opId !== opId) {
+        return desired;
       }
-      updateCountsAndIcons();
-      if (mxState.activeTab === 'favorites') renderFavoritesPanel();
-      showToast('No se pudo actualizar Favoritos.', 'err');
+      mxState.pendingFavOps.delete(tid);
+
+      if (data && data.state) {
+        applyServerState(data.state, { fromFavoriteMutation: true });
+      } else {
+        updateCountsAndIcons();
+        renderActiveSubtab();
+      }
+      const confirmedFav = (data && typeof data.is_favorite === 'boolean') ? data.is_favorite : desired;
+      showToast(confirmedFav ? 'Agregada a Favoritos ❤️' : 'Quitada de Favoritos', 'info');
+      return confirmedFav;
+    } catch (e) {
+      const activeOp = mxState.pendingFavOps.get(tid);
+      if (activeOp && activeOp.opId === opId) {
+        mxState.pendingFavOps.delete(tid);
+        // Revertir al estado previo confirmado únicamente si sigue siendo la operación vigente
+        if (activeOp.prevFav) {
+          mxState.favorites = [tid, ...mxState.favorites.filter(x => x !== tid)];
+        } else {
+          mxState.favorites = mxState.favorites.filter(x => x !== tid);
+        }
+        updateCountsAndIcons();
+        renderActiveSubtab();
+        showToast('No se pudo actualizar Favoritos. Intenta nuevamente.', 'err');
+      }
+      return wasFav;
     }
+  }
+
+  async function toggleFavorite(trackId) {
+    const tid = String(trackId || '').trim();
+    if (!tid) return false;
+    // Evitar doble disparo involuntario en el mismo evento (<220ms)
+    const now = Date.now();
+    const lastMs = mxState.lastFavToggleMs.get(tid) || 0;
+    if ((now - lastMs) < 220) {
+      return isFavorite(tid);
+    }
+    mxState.lastFavToggleMs.set(tid, now);
+    const desired = !isFavorite(tid);
+    return setFavorite(tid, desired);
   }
 
   async function createPlaylist(name, trackIds = []) {
@@ -12621,7 +12713,7 @@ window.RodrixMusicExperience = (function() {
         openPlaylistPicker([t.id], `Agregar "${t.title}" a lista`);
       }));
       actions.appendChild(createMiniBtn('ph-fill ph-heart', 'Quitar de Favoritos', () => {
-        toggleFavorite(t.id);
+        setFavorite(t.id, false);
       }, 'mx-fav-active'));
       row.appendChild(actions);
 
@@ -13055,6 +13147,7 @@ window.RodrixMusicExperience = (function() {
     setActiveTab,
     getActiveTab: () => mxState.activeTab,
     isFavorite,
+    setFavorite,
     toggleFavorite,
     syncPlayerFavoriteButtons,
     createPlaylist,
@@ -13072,6 +13165,8 @@ window.RodrixMusicExperience = (function() {
     clearLocalCache,
     getState: () => ({
       activeTab: mxState.activeTab,
+      revision: mxState.serverRevision,
+      favorites_updated_at: mxState.favoritesUpdatedAt,
       favorites: [...mxState.favorites],
       playlists: mxState.playlists.map(p => ({ ...p })),
       history: mxState.history.map(h => ({ ...h }))
@@ -15683,6 +15778,7 @@ $('libList').addEventListener('click', async e => {
       playTrack(t);
     }
   } else if (act === 'fav') {
+    e.preventDefault();
     e.stopPropagation();
     if (window.RodrixMusicExperience) {
       window.RodrixMusicExperience.toggleFavorite(id);
