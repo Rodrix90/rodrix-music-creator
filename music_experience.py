@@ -26,6 +26,7 @@ import uuid
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 MUSIC_EXPERIENCE_FILE = "music_experience_state.json"
+SCHEMA_VERSION = 2
 MAX_PLAYLIST_NAME_LEN = 120
 MAX_PLAYLISTS_PER_USER = 200
 MAX_TRACKS_PER_PLAYLIST = 1000
@@ -68,9 +69,14 @@ def _dedupe_str_ids(ids: Iterable[Any], limit: int = MAX_TRACKS_PER_PLAYLIST) ->
 
 def default_user_experience(owner_email: str) -> Dict[str, Any]:
     return {
-        "version": 1,
+        "version": SCHEMA_VERSION,
+        "revision": 0,
         "owner_email": normalize_owner_email(owner_email),
         "updated_at": 0.0,
+        "favorites_updated_at": 0.0,
+        "playlists_updated_at": 0.0,
+        "history_updated_at": 0.0,
+        "playback_state_updated_at": 0.0,
         "favorites": [],
         "playlists": [],
         "history": [],
@@ -88,14 +94,36 @@ def default_user_experience(owner_email: str) -> Dict[str, Any]:
     }
 
 
+def is_record_meaningfully_populated(rec: Optional[Dict[str, Any]]) -> bool:
+    if not isinstance(rec, dict):
+        return False
+    if rec.get("favorites") or rec.get("playlists") or rec.get("history"):
+        return True
+    ps = rec.get("playback_state") if isinstance(rec.get("playback_state"), dict) else {}
+    if ps.get("track_id") or ps.get("queue_ids") or float(ps.get("updated_at") or 0.0) > 0.0:
+        return True
+    return float(rec.get("updated_at") or 0.0) > 0.0
+
+
 def _normalize_user_record(owner_email: str, raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     email = normalize_owner_email(owner_email)
     base = default_user_experience(email)
     if not isinstance(raw, dict):
         return base
 
+    base["version"] = SCHEMA_VERSION
+    try:
+        base["revision"] = max(0, int(raw.get("revision") or 0))
+    except Exception:
+        base["revision"] = 0
     base["updated_at"] = float(raw.get("updated_at") or 0.0)
+    fallback_ts = base["updated_at"]
     base["favorites"] = _dedupe_str_ids(raw.get("favorites") or [], limit=2000)
+    base["favorites_updated_at"] = float(
+        raw.get("favorites_updated_at")
+        if raw.get("favorites_updated_at") is not None
+        else (fallback_ts if base["favorites"] else 0.0)
+    )
 
     clean_playlists: List[Dict[str, Any]] = []
     seen_pids = set()
@@ -117,6 +145,11 @@ def _normalize_user_record(owner_email: str, raw: Optional[Dict[str, Any]]) -> D
         if len(clean_playlists) >= MAX_PLAYLISTS_PER_USER:
             break
     base["playlists"] = clean_playlists
+    base["playlists_updated_at"] = float(
+        raw.get("playlists_updated_at")
+        if raw.get("playlists_updated_at") is not None
+        else (fallback_ts if clean_playlists else 0.0)
+    )
 
     clean_history: List[Dict[str, Any]] = []
     for item in (raw.get("history") or []):
@@ -138,6 +171,11 @@ def _normalize_user_record(owner_email: str, raw: Optional[Dict[str, Any]]) -> D
         if len(clean_history) >= MAX_HISTORY_ENTRIES:
             break
     base["history"] = clean_history
+    base["history_updated_at"] = float(
+        raw.get("history_updated_at")
+        if raw.get("history_updated_at") is not None
+        else (fallback_ts if clean_history else 0.0)
+    )
 
     ps_raw = raw.get("playback_state") if isinstance(raw.get("playback_state"), dict) else {}
     repeat_mode = str(ps_raw.get("repeat_mode") or "none").strip().lower()
@@ -155,6 +193,7 @@ def _normalize_user_record(owner_email: str, raw: Optional[Dict[str, Any]]) -> D
     except Exception:
         vol = 0.9
 
+    ps_updated_at = float(ps_raw.get("updated_at") or 0.0)
     base["playback_state"] = {
         "track_id": str(ps_raw.get("track_id") or "").strip() or None,
         "position_sec": round(pos_sec, 2),
@@ -164,9 +203,83 @@ def _normalize_user_record(owner_email: str, raw: Optional[Dict[str, Any]]) -> D
         "shuffle": bool(ps_raw.get("shuffle", False)),
         "repeat_mode": repeat_mode,
         "volume": round(vol, 3),
-        "updated_at": float(ps_raw.get("updated_at") or 0.0),
+        "updated_at": ps_updated_at,
     }
+    base["playback_state_updated_at"] = float(
+        raw.get("playback_state_updated_at")
+        if raw.get("playback_state_updated_at") is not None
+        else ps_updated_at
+    )
     return base
+
+
+def merge_user_records(local_rec: Optional[Dict[str, Any]], cloud_rec: Optional[Dict[str, Any]], owner_email: str) -> Dict[str, Any]:
+    """
+    Resolución controlada de conflictos por sección (favoritos, listas, historial, memoria).
+    Impide que un estado vacío tras reinicio efímero sobrescriba datos válidos en la nube,
+    y preserva cambios independientes realizados desde dos dispositivos distintos.
+    """
+    email = normalize_owner_email(owner_email)
+    loc = _normalize_user_record(email, local_rec)
+    cld = _normalize_user_record(email, cloud_rec)
+
+    if not is_record_meaningfully_populated(loc):
+        return cld
+    if not is_record_meaningfully_populated(cld):
+        return loc
+
+    out = default_user_experience(email)
+    out["revision"] = max(loc["revision"], cld["revision"])
+
+    # Favoritos por timestamp de sección
+    if cld["favorites_updated_at"] > loc["favorites_updated_at"] or (
+        cld["favorites_updated_at"] == loc["favorites_updated_at"] and len(cld["favorites"]) > len(loc["favorites"])
+    ):
+        out["favorites"] = copy.deepcopy(cld["favorites"])
+        out["favorites_updated_at"] = cld["favorites_updated_at"]
+    else:
+        out["favorites"] = copy.deepcopy(loc["favorites"])
+        out["favorites_updated_at"] = loc["favorites_updated_at"]
+
+    # Listas por timestamp de sección
+    if cld["playlists_updated_at"] > loc["playlists_updated_at"] or (
+        cld["playlists_updated_at"] == loc["playlists_updated_at"] and len(cld["playlists"]) > len(loc["playlists"])
+    ):
+        out["playlists"] = copy.deepcopy(cld["playlists"])
+        out["playlists_updated_at"] = cld["playlists_updated_at"]
+    else:
+        out["playlists"] = copy.deepcopy(loc["playlists"])
+        out["playlists_updated_at"] = loc["playlists_updated_at"]
+
+    # Historial por timestamp de sección
+    if cld["history_updated_at"] > loc["history_updated_at"] or (
+        cld["history_updated_at"] == loc["history_updated_at"] and len(cld["history"]) > len(loc["history"])
+    ):
+        out["history"] = copy.deepcopy(cld["history"])
+        out["history_updated_at"] = cld["history_updated_at"]
+    else:
+        out["history"] = copy.deepcopy(loc["history"])
+        out["history_updated_at"] = loc["history_updated_at"]
+
+    # Memoria de reproducción por timestamp propio
+    loc_ps_ts = max(float(loc["playback_state"].get("updated_at") or 0.0), loc["playback_state_updated_at"])
+    cld_ps_ts = max(float(cld["playback_state"].get("updated_at") or 0.0), cld["playback_state_updated_at"])
+    if cld_ps_ts > loc_ps_ts:
+        out["playback_state"] = copy.deepcopy(cld["playback_state"])
+        out["playback_state_updated_at"] = cld_ps_ts
+    else:
+        out["playback_state"] = copy.deepcopy(loc["playback_state"])
+        out["playback_state_updated_at"] = loc_ps_ts
+
+    out["updated_at"] = max(
+        loc["updated_at"],
+        cld["updated_at"],
+        out["favorites_updated_at"],
+        out["playlists_updated_at"],
+        out["history_updated_at"],
+        out["playback_state_updated_at"],
+    )
+    return out
 
 
 class MusicExperienceStore:
@@ -281,6 +394,10 @@ class MusicExperienceStore:
                 return copy.deepcopy(fallback[email])
             return default_user_experience(email)
 
+    def has_any_meaningful_data(self) -> bool:
+        records = self.load_all_users()
+        return any(is_record_meaningfully_populated(rec) for rec in records.values())
+
     def save_user_state(self, owner_email: str, state: Dict[str, Any], persist_json: bool = True) -> Dict[str, Any]:
         email = normalize_owner_email(owner_email)
         if not email:
@@ -288,6 +405,8 @@ class MusicExperienceStore:
         with _STATE_LOCK:
             norm = _normalize_user_record(email, state)
             norm["owner_email"] = email
+            norm["version"] = SCHEMA_VERSION
+            norm["revision"] = int(norm.get("revision") or 0) + 1
             norm["updated_at"] = time.time()
             conn = None
             try:
@@ -318,41 +437,44 @@ class MusicExperienceStore:
             return norm
 
     def merge_cloud_snapshot(self, cloud_payload: Any) -> Dict[str, Dict[str, Any]]:
-        """Fusiona un snapshot desde Google Drive respetando estrictamente la separación por usuario y timestamp más reciente."""
+        """Fusiona un snapshot desde Google Drive por sección respetando aislamiento de usuario y resolviendo conflictos sin pérdida."""
         if not isinstance(cloud_payload, dict):
             return self.load_all_users()
+        users_map = cloud_payload.get("users") if isinstance(cloud_payload.get("users"), dict) else cloud_payload
         with _STATE_LOCK:
             local_all = self.load_all_users()
             merged = dict(local_all)
-            for raw_email, raw_rec in cloud_payload.items():
+            for raw_email, raw_rec in users_map.items():
                 email = normalize_owner_email(raw_email)
                 if not email or not isinstance(raw_rec, dict):
                     continue
                 cloud_norm = _normalize_user_record(email, raw_rec)
+                if not is_record_meaningfully_populated(cloud_norm):
+                    continue
                 local_norm = merged.get(email)
-                if not local_norm or cloud_norm["updated_at"] > local_norm["updated_at"]:
-                    merged[email] = cloud_norm
-                    conn = None
-                    try:
-                        conn = self._connect()
-                        conn.execute("BEGIN IMMEDIATE")
-                        conn.execute(
-                            "INSERT OR REPLACE INTO user_music_experience (owner_email, data_json, updated_at) VALUES (?, ?, ?)",
-                            (email, json.dumps(cloud_norm, ensure_ascii=False), cloud_norm["updated_at"]),
-                        )
-                        conn.execute("COMMIT")
-                    except Exception:
-                        if conn:
-                            try:
-                                conn.execute("ROLLBACK")
-                            except Exception:
-                                pass
-                    finally:
-                        if conn:
-                            try:
-                                conn.close()
-                            except Exception:
-                                pass
+                resolved = merge_user_records(local_norm, cloud_norm, email)
+                merged[email] = resolved
+                conn = None
+                try:
+                    conn = self._connect()
+                    conn.execute("BEGIN IMMEDIATE")
+                    conn.execute(
+                        "INSERT OR REPLACE INTO user_music_experience (owner_email, data_json, updated_at) VALUES (?, ?, ?)",
+                        (email, json.dumps(resolved, ensure_ascii=False), resolved["updated_at"]),
+                    )
+                    conn.execute("COMMIT")
+                except Exception:
+                    if conn:
+                        try:
+                            conn.execute("ROLLBACK")
+                        except Exception:
+                            pass
+                finally:
+                    if conn:
+                        try:
+                            conn.close()
+                        except Exception:
+                            pass
             self._write_json_atomic(merged)
             return merged
 
@@ -372,6 +494,7 @@ class MusicExperienceStore:
                 favs.insert(0, tid)
                 is_fav = True
             st["favorites"] = favs
+            st["favorites_updated_at"] = time.time()
             saved = self.save_user_state(owner_email, st)
             return is_fav, saved
 
@@ -392,6 +515,7 @@ class MusicExperienceStore:
                 "updated_at": now_iso,
             }
             st["playlists"].insert(0, pl)
+            st["playlists_updated_at"] = time.time()
             saved = self.save_user_state(owner_email, st)
             return pl, saved
 
@@ -417,6 +541,7 @@ class MusicExperienceStore:
             if track_ids is not None:
                 target["track_ids"] = _dedupe_str_ids(track_ids, limit=MAX_TRACKS_PER_PLAYLIST)
             target["updated_at"] = _utc_now_iso()
+            st["playlists_updated_at"] = time.time()
             saved = self.save_user_state(owner_email, st)
             return copy.deepcopy(target), saved
 
@@ -436,6 +561,7 @@ class MusicExperienceStore:
                     seen.add(tid)
             target["track_ids"] = existing
             target["updated_at"] = _utc_now_iso()
+            st["playlists_updated_at"] = time.time()
             saved = self.save_user_state(owner_email, st)
             return copy.deepcopy(target), saved
 
@@ -449,6 +575,7 @@ class MusicExperienceStore:
                 raise KeyError("Lista de reproducción no encontrada.")
             target["track_ids"] = [x for x in target["track_ids"] if x != tid]
             target["updated_at"] = _utc_now_iso()
+            st["playlists_updated_at"] = time.time()
             saved = self.save_user_state(owner_email, st)
             return copy.deepcopy(target), saved
 
@@ -462,6 +589,7 @@ class MusicExperienceStore:
                 raise KeyError("Lista de reproducción no encontrada.")
             if st["playback_state"].get("active_playlist_id") == pid:
                 st["playback_state"]["active_playlist_id"] = None
+            st["playlists_updated_at"] = time.time()
             return self.save_user_state(owner_email, st)
 
     def record_history(self, owner_email: str, track_id: str, position_sec: float = 0.0) -> Dict[str, Any]:
@@ -482,6 +610,7 @@ class MusicExperienceStore:
                     hist[0]["played_at"] = now_iso
                     hist[0]["played_ts"] = now_ts
                     st["history"] = hist
+                    st["history_updated_at"] = now_ts
                     return self.save_user_state(owner_email, st, persist_json=False)
             entry = {
                 "track_id": tid,
@@ -491,16 +620,18 @@ class MusicExperienceStore:
             }
             hist.insert(0, entry)
             st["history"] = hist[:MAX_HISTORY_ENTRIES]
+            st["history_updated_at"] = now_ts
             return self.save_user_state(owner_email, st)
 
     def clear_history(self, owner_email: str) -> Dict[str, Any]:
         with _STATE_LOCK:
             st = self.get_user_state(owner_email)
             st["history"] = []
+            st["history_updated_at"] = time.time()
             return self.save_user_state(owner_email, st)
 
     def save_playback_state(self, owner_email: str, payload: Dict[str, Any]) -> Dict[str, Any]:
-        """Guarda memoria de reproducción en SQLite local sin forzar escritura inmediata a Google Drive."""
+        """Guarda memoria de reproducción en SQLite local con timestamp de sección para respaldo agrupado."""
         if not isinstance(payload, dict):
             raise ValueError("Payload inválido")
         with _STATE_LOCK:
@@ -532,8 +663,10 @@ class MusicExperienceStore:
                     ps["volume"] = round(max(0.0, min(1.0, float(payload.get("volume")))), 3)
                 except Exception:
                     pass
-            ps["updated_at"] = time.time()
+            now_ts = time.time()
+            ps["updated_at"] = now_ts
             st["playback_state"] = ps
+            st["playback_state_updated_at"] = now_ts
             return self.save_user_state(owner_email, st, persist_json=False)
 
 

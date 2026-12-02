@@ -2254,28 +2254,62 @@ MUSIC_EXPERIENCE_STORE = (
     else None
 )
 _LAST_MUSIC_EXP_DRIVE_SYNC_TS = 0.0
+_MUSIC_EXP_CLOUD_HYDRATED = False
+_MUSIC_EXP_PENDING_SYNC_TASK = None
+_MUSIC_EXP_PENDING_MIN_DELAY = 60.0
+_MUSIC_EXP_SYNC_LOCK = None
+RODRIX_APK_VERSION_NAME = "2.1.0"
+RODRIX_APK_VERSION_CODE = 3
 
 async def gdrive_sync_music_experience_to_cloud(force: bool = False):
-    """Sincroniza listas, favoritos e historial por usuario con Google Drive sin escrituras continuas por segundo."""
-    global _LAST_MUSIC_EXP_DRIVE_SYNC_TS
+    """
+    Sincroniza el estado de Rodrix Music Experience (favoritos, listas, historial y memoria)
+    con Google Drive mediante escritura agrupada, throttling, protección contra sobrescritura vacía
+    y reintentos limitados con backoff.
+    """
+    global _LAST_MUSIC_EXP_DRIVE_SYNC_TS, _MUSIC_EXP_SYNC_LOCK
     if MUSIC_EXPERIENCE_STORE is None or os.environ.get("RODRIX_DISABLE_GDRIVE_NETWORK") == "1":
-        return
-    now = time.time()
-    if not force and (now - _LAST_MUSIC_EXP_DRIVE_SYNC_TS) < 45.0:
-        return
-    _LAST_MUSIC_EXP_DRIVE_SYNC_TS = now
-    try:
-        token = await gdrive_get_access_token()
-        if not token:
-            return
+        return False
+    if _MUSIC_EXP_SYNC_LOCK is None:
+        _MUSIC_EXP_SYNC_LOCK = asyncio.Lock()
+
+    async with _MUSIC_EXP_SYNC_LOCK:
+        now = time.time()
+        min_interval = 2.0 if force else 45.0
+        if (now - _LAST_MUSIC_EXP_DRIVE_SYNC_TS) < min_interval:
+            return False
+
+        # Protección: nunca sobrescribir Google Drive con un estado vacío antes de hidratar tras reinicio
         all_users_state = MUSIC_EXPERIENCE_STORE.load_all_users()
+        if not all_users_state or not MUSIC_EXPERIENCE_STORE.has_any_meaningful_data():
+            if not _MUSIC_EXP_CLOUD_HYDRATED:
+                return False
+
         content_bytes = json.dumps(all_users_state, indent=2, ensure_ascii=False).encode("utf-8")
-        await gdrive_upload_or_update(music_experience.MUSIC_EXPERIENCE_FILE, content_bytes, "application/json", GDRIVE_FOLDER_ID)
-    except Exception as e:
-        print(f"[GDRIVE] Aviso sincronizando Rodrix Music Experience: {sanitize_logs_text(str(e))}")
+        retry_delays = (2.0, 5.0, 10.0)
+        for attempt in range(len(retry_delays) + 1):
+            try:
+                token = await gdrive_get_access_token()
+                if not token:
+                    return False
+                await gdrive_upload_or_update(
+                    music_experience.MUSIC_EXPERIENCE_FILE,
+                    content_bytes,
+                    "application/json",
+                    GDRIVE_FOLDER_ID,
+                )
+                _LAST_MUSIC_EXP_DRIVE_SYNC_TS = time.time()
+                return True
+            except Exception as e:
+                if attempt < len(retry_delays):
+                    await asyncio.sleep(retry_delays[attempt])
+                else:
+                    print(f"[GDRIVE] Aviso sincronizando Rodrix Music Experience tras reintentos: {sanitize_logs_text(str(e))}")
+        return False
 
 async def gdrive_sync_music_experience_from_cloud():
-    """Restaura listas, favoritos e historial aislados por usuario desde Google Drive al iniciar."""
+    """Restaura listas, favoritos, historial y memoria de reproducción por usuario desde Google Drive al iniciar."""
+    global _MUSIC_EXP_CLOUD_HYDRATED
     if MUSIC_EXPERIENCE_STORE is None or os.environ.get("RODRIX_DISABLE_GDRIVE_NETWORK") == "1":
         return
     try:
@@ -2284,22 +2318,52 @@ async def gdrive_sync_music_experience_from_cloud():
             return
         file_info = await gdrive_find_file(music_experience.MUSIC_EXPERIENCE_FILE, GDRIVE_FOLDER_ID, token)
         if not file_info or not file_info.get("id"):
+            _MUSIC_EXP_CLOUD_HYDRATED = True
             return
         raw_bytes = await gdrive_download_file_bytes(file_info["id"], token)
         if not raw_bytes:
+            _MUSIC_EXP_CLOUD_HYDRATED = True
             return
         parsed = json.loads(raw_bytes.decode("utf-8"))
         MUSIC_EXPERIENCE_STORE.merge_cloud_snapshot(parsed)
+        _MUSIC_EXP_CLOUD_HYDRATED = True
     except Exception as e:
         print(f"[GDRIVE] Aviso restaurando Rodrix Music Experience: {sanitize_logs_text(str(e))}")
 
-def _schedule_music_experience_drive_sync(force: bool = False):
+async def _run_coalesced_music_experience_sync(delay_sec: float, force: bool):
+    global _MUSIC_EXP_PENDING_SYNC_TASK
+    try:
+        if delay_sec > 0:
+            await asyncio.sleep(delay_sec)
+        await gdrive_sync_music_experience_to_cloud(force=force)
+    except asyncio.CancelledError:
+        return
+    finally:
+        _MUSIC_EXP_PENDING_SYNC_TASK = None
+
+def _schedule_music_experience_drive_sync(force: bool = False, reason: str = "update"):
+    """
+    Agrupa múltiples cambios cercanos (debounce/throttle trailing-edge) para garantizar
+    durabilidad en Google Drive sin escribir cada segundo ni perder cambios intermedios.
+    """
+    global _MUSIC_EXP_PENDING_SYNC_TASK, _MUSIC_EXP_PENDING_MIN_DELAY
     if MUSIC_EXPERIENCE_STORE is None or os.environ.get("RODRIX_DISABLE_GDRIVE_NETWORK") == "1":
         return
+    desired_delay = 3.0 if force else 60.0
     try:
         loop = asyncio.get_event_loop()
-        if loop.is_running():
-            loop.create_task(gdrive_sync_music_experience_to_cloud(force=force))
+        if not loop.is_running():
+            return
+        if _MUSIC_EXP_PENDING_SYNC_TASK is not None and not _MUSIC_EXP_PENDING_SYNC_TASK.done():
+            # Si llega un cambio estructural (force=True) mientras esperaba un throttle largo, acortar espera
+            if force and _MUSIC_EXP_PENDING_MIN_DELAY > desired_delay:
+                _MUSIC_EXP_PENDING_SYNC_TASK.cancel()
+            else:
+                return
+        _MUSIC_EXP_PENDING_MIN_DELAY = desired_delay
+        _MUSIC_EXP_PENDING_SYNC_TASK = loop.create_task(
+            _run_coalesced_music_experience_sync(desired_delay, force=force)
+        )
     except Exception:
         pass
 
@@ -7827,6 +7891,8 @@ async def api_save_playback_state(request: Request, current_user: str = Depends(
     if isinstance(safe_payload.get("queue_ids"), list):
         safe_payload["queue_ids"] = [str(x) for x in safe_payload["queue_ids"] if str(x) in valid_set]
     updated = MUSIC_EXPERIENCE_STORE.save_playback_state(current_user, safe_payload)
+    # Respaldo agrupado y con throttle (60s) en Google Drive para sobrevivir reinicios/redeploys en Render
+    _schedule_music_experience_drive_sync(force=False, reason="playback_state")
     return JSONResponse(content={"status": "success", "playback_state": updated["playback_state"]})
 
 def _get_gdrive_verified_token_state(token_value: Optional[str], tokens_data: Optional[dict] = None) -> dict:
@@ -7905,6 +7971,13 @@ async def api_health_check():
             "total_amps": 5,
             "total_cabinets": 10,
             "zero_cost": True
+        },
+        "music_experience": {
+            "enabled": MUSIC_EXPERIENCE_STORE is not None,
+            "schema_version": getattr(music_experience, "SCHEMA_VERSION", 2) if music_experience is not None else 0,
+            "cloud_hydrated": _MUSIC_EXP_CLOUD_HYDRATED,
+            "apk_version": RODRIX_APK_VERSION_NAME,
+            "apk_version_code": RODRIX_APK_VERSION_CODE
         }
     })
 
@@ -8655,7 +8728,13 @@ async def download_apk():
             path=apk_path,
             filename="Rodrix_Music_Creator.apk",
             media_type="application/vnd.android.package-archive",
-            headers={"Cache-Control": "no-cache, no-store, must-revalidate"}
+            headers={
+                "Cache-Control": "no-cache, no-store, must-revalidate",
+                "Pragma": "no-cache",
+                "Expires": "0",
+                "X-Rodrix-APK-Version": RODRIX_APK_VERSION_NAME,
+                "X-Rodrix-APK-Version-Code": str(RODRIX_APK_VERSION_CODE),
+            }
         )
     raise HTTPException(status_code=404, detail="APK no encontrado")
 
