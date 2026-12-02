@@ -4843,9 +4843,14 @@ html, body {
                   <div style="font-size:11px;color:var(--muted)" id="settingsUserEmail">usuario@gmail.com</div>
                 </div>
               </div>
-              <a href="/api/logout" style="background:rgba(239,68,68,0.15);border:1px solid rgba(239,68,68,0.35);color:#F87171;padding:8px 16px;border-radius:8px;text-decoration:none;font-size:12px;font-weight:700;display:inline-flex;align-items:center;gap:6px;transition:.2s">
-                <i class="ph ph-sign-out" style="font-size:16px"></i> Cerrar sesión
-              </a>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                <button type="button" id="androidDiagExportBtn" onclick="window.GlobalAudioController && window.GlobalAudioController.exportAndroidDiagnostics()" style="display:none;background:rgba(99,102,241,0.16);border:1px solid rgba(129,140,248,0.38);color:#C7D2FE;padding:8px 13px;border-radius:8px;font-size:12px;font-weight:600;align-items:center;gap:6px;cursor:pointer" title="Exportar reporte sanitizado de diagnóstico de reproducción en segundo plano (sin credenciales ni correos)">
+                  <i class="ph ph-stethoscope" style="font-size:15px"></i> Diagnóstico reproducción
+                </button>
+                <a href="/api/logout" style="background:rgba(239,68,68,0.15);border:1px solid rgba(239,68,68,0.35);color:#F87171;padding:8px 16px;border-radius:8px;text-decoration:none;font-size:12px;font-weight:700;display:inline-flex;align-items:center;gap:6px;transition:.2s">
+                  <i class="ph ph-sign-out" style="font-size:16px"></i> Cerrar sesión
+                </a>
+              </div>
             </div>
           </div>
         </details>
@@ -11717,9 +11722,17 @@ window.RodrixWaveformEngine = (function() {
       rafId = null;
       return;
     }
-    const audioEl = document.getElementById('globalAudioElement');
-    if (audioEl && currentDuration > 0 && isFinite(audioEl.currentTime)) {
-      progressRatio = Math.max(0, Math.min(1, audioEl.currentTime / currentDuration));
+    const isNative = Boolean(window.GlobalAudioController && typeof window.GlobalAudioController.isNativeMode === 'function' && window.GlobalAudioController.isNativeMode());
+    if (isNative && currentDuration > 0) {
+      const natTime = window.GlobalAudioController.getCurrentTime();
+      if (isFinite(natTime)) {
+        progressRatio = Math.max(0, Math.min(1, natTime / currentDuration));
+      }
+    } else {
+      const audioEl = document.getElementById('globalAudioElement');
+      if (audioEl && currentDuration > 0 && isFinite(audioEl.currentTime)) {
+        progressRatio = Math.max(0, Math.min(1, audioEl.currentTime / currentDuration));
+      }
     }
     paintAll();
     rafId = requestAnimationFrame(tickLoop);
@@ -13097,6 +13110,10 @@ window.GlobalAudioController = (function() {
     restoredPending: false,
     restoredPositionSec: 0,
     nativeBridgeActive: false,
+    nativeHasActivePlayback: false,
+    nativeControllerConnected: false,
+    nativeForegroundActive: false,
+    nativeLastError: '',
     outputDeviceLabel: '',
     error: null,
     isSeeking: false,
@@ -13108,6 +13125,8 @@ window.GlobalAudioController = (function() {
   let sleepIntervalId = null;
   let lastServerMemSyncMs = 0;
   let pendingSeekOnLoad = null;
+  let lastNativeSeq = 0;
+  let lastReportedNativeError = '';
 
   function getNativeBridge() {
     try {
@@ -13116,6 +13135,38 @@ window.GlobalAudioController = (function() {
       }
     } catch (e) {}
     return null;
+  }
+
+  function hasAndroidBridgeObject() {
+    return Boolean(window.AndroidMediaBridge && typeof window.AndroidMediaBridge.isAvailable === 'function');
+  }
+
+  function syncNativeDiagnosticsVisibility() {
+    const diagBtn = document.getElementById('androidDiagExportBtn');
+    if (diagBtn && hasAndroidBridgeObject()) {
+      diagBtn.style.display = 'inline-flex';
+    }
+  }
+
+  function exportAndroidDiagnostics() {
+    const bridge = getNativeBridge() || (hasAndroidBridgeObject() ? window.AndroidMediaBridge : null);
+    if (bridge && typeof bridge.exportDiagnosticsReport === 'function') {
+      try {
+        bridge.exportDiagnosticsReport();
+        showToast('Generando reporte sanitizado de diagnóstico...', 'info');
+        return true;
+      } catch (e) {}
+    }
+    showToast('Diagnóstico nativo disponible solo en la app Android.', 'info');
+    return false;
+  }
+
+  function getAndroidDiagnosticsReport() {
+    const bridge = getNativeBridge() || (hasAndroidBridgeObject() ? window.AndroidMediaBridge : null);
+    if (bridge && typeof bridge.getDiagnosticsReport === 'function') {
+      try { return String(bridge.getDiagnosticsReport() || ''); } catch (e) {}
+    }
+    return '';
   }
 
   function resolveTrackAudioUrl(t) {
@@ -13145,12 +13196,20 @@ window.GlobalAudioController = (function() {
     audioEl.volume = state.volume;
 
     state.nativeBridgeActive = Boolean(getNativeBridge());
+    syncNativeDiagnosticsVisibility();
     if (state.nativeBridgeActive) {
       // Garantizar un único motor de audio activo: silenciar/detener <audio> de la WebView
       try {
         audioEl.pause();
         audioEl.removeAttribute('src');
         audioEl.muted = true;
+      } catch (e) {}
+      try {
+        const bridge = getNativeBridge();
+        if (bridge && typeof bridge.getStateJson === 'function') {
+          const snap = bridge.getStateJson();
+          if (snap) _onNativeState(snap);
+        }
       } catch (e) {}
     }
 
@@ -13427,30 +13486,62 @@ window.GlobalAudioController = (function() {
     return [currentTrack, ...manualTracks, ...fisherYatesShuffle(restTracks)];
   }
 
+  function buildNativeTracksArray(list) {
+    return (list || []).map(item => {
+      const rawImg = String(item.image_url || '').trim();
+      const safeArt = (/^https?:\/\//i.test(rawImg) && !/\.svg($|\?)/i.test(rawImg))
+        ? rawImg
+        : `${location.origin}/assets/icons/icon-512.png`;
+      return {
+        id: String(item.id),
+        title: item.title || 'Rodrix Track',
+        artist: 'Rodrix Music Creator',
+        album: state.contextLabel || 'Rodrix Master Pro',
+        url: resolveTrackAudioUrl(item),
+        artworkUrl: safeArt,
+        durationSec: Number(item.duration) || 0
+      };
+    });
+  }
+
   function syncNativeQueueAndPlay(startIdx, startPosSec = 0) {
     const bridge = getNativeBridge();
     if (!bridge) return false;
     try {
       const payload = {
-        tracks: state.queue.map(item => ({
-          id: String(item.id),
-          title: item.title || 'Rodrix Track',
-          artist: 'Rodrix Music Creator',
-          album: state.contextLabel || 'Rodrix Master Pro',
-          url: resolveTrackAudioUrl(item),
-          artworkUrl: item.image_url || `${location.origin}/assets/icons/icon-512.png`,
-          durationSec: Number(item.duration) || 0
-        })),
+        tracks: buildNativeTracksArray(state.queue),
         startIndex: Math.max(0, startIdx),
         startPositionMs: Math.max(0, Math.round((startPosSec || 0) * 1000)),
         repeatMode: state.repeatMode,
-        shuffle: state.shuffle,
+        // La cola enviada ya refleja exactamente Fisher-Yates + manualUpNextIds;
+        // evitar doble shuffle interno en ExoPlayer para preservar 100% paridad UI/servicio.
+        shuffle: false,
         volume: state.volume
       };
       bridge.loadQueueAndPlay(JSON.stringify(payload));
+      state.nativeHasActivePlayback = true;
       return true;
     } catch (e) {
       console.warn('[GlobalPlayer] Error en AndroidMediaBridge:', e);
+      state.status = 'error';
+      state.error = 'Error de comunicación con el motor nativo Android.';
+      showToast(state.error, 'err');
+      return false;
+    }
+  }
+
+  function syncNativeQueuePreservingCurrent() {
+    const bridge = getNativeBridge();
+    if (!bridge || !state.track || state.queue.length === 0) return false;
+    if (typeof bridge.syncQueuePreservingCurrent !== 'function') return false;
+    try {
+      const payload = {
+        tracks: buildNativeTracksArray(state.queue),
+        currentIndex: Math.max(0, state.queueIndex)
+      };
+      bridge.syncQueuePreservingCurrent(JSON.stringify(payload));
+      return true;
+    } catch (e) {
       return false;
     }
   }
@@ -13515,10 +13606,25 @@ window.GlobalAudioController = (function() {
     const bridge = getNativeBridge();
     if (bridge) {
       state.nativeBridgeActive = true;
-      try { audioEl.pause(); audioEl.muted = true; } catch (e) {}
-      syncNativeQueueAndPlay(state.queueIndex, 0);
-      state.status = 'playing';
-      if (window.RodrixWaveformEngine) window.RodrixWaveformEngine.setPlaying(true);
+      try { audioEl.pause(); audioEl.removeAttribute('src'); audioEl.muted = true; } catch (e) {}
+      const started = syncNativeQueueAndPlay(state.queueIndex, 0);
+      if (started) {
+        state.status = 'playing';
+        if (window.RodrixWaveformEngine) window.RodrixWaveformEngine.setPlaying(true);
+      } else {
+        state.status = 'error';
+        if (window.RodrixWaveformEngine) window.RodrixWaveformEngine.setPlaying(false);
+      }
+    } else if (hasAndroidBridgeObject()) {
+      // Puente Android presente pero no operativo: informar explícitamente sin fallback silencioso a HTML5 Audio
+      state.nativeBridgeActive = false;
+      state.status = 'error';
+      state.error = 'Motor de reproducción nativo Android no disponible. Exporta el diagnóstico en Ajustes.';
+      try { audioEl.pause(); audioEl.removeAttribute('src'); audioEl.muted = true; } catch (e) {}
+      if (window.RodrixWaveformEngine) window.RodrixWaveformEngine.setPlaying(false);
+      showToast(state.error, 'err');
+      renderUI();
+      return;
     } else {
       audioEl.src = url;
       audioEl.load();
@@ -13591,6 +13697,7 @@ window.GlobalAudioController = (function() {
 
     // Registrar como "A continuación" manual para que Shuffle la respete
     state.manualUpNextIds = [String(t.id), ...state.manualUpNextIds.filter(id => String(id) !== String(t.id))];
+    syncNativeQueuePreservingCurrent();
     showToast(`"${t.title}" se reproducirá a continuación.`, 'success');
     updateNavButtonsState();
     renderQueueUI();
@@ -13617,6 +13724,7 @@ window.GlobalAudioController = (function() {
       added++;
     });
     if (added > 0) {
+      syncNativeQueuePreservingCurrent();
       showToast(added === 1 ? `"${items[0].title}" agregada a la cola.` : `${added} canciones agregadas a la cola.`, 'success');
       updateNavButtonsState();
       renderQueueUI();
@@ -13643,6 +13751,7 @@ window.GlobalAudioController = (function() {
       playTrack(state.queue[nextIdx]);
     } else {
       if (idx < state.queueIndex) state.queueIndex = Math.max(0, state.queueIndex - 1);
+      syncNativeQueuePreservingCurrent();
       updateNavButtonsState();
       renderQueueUI();
       savePlaybackMemory(true);
@@ -13661,6 +13770,7 @@ window.GlobalAudioController = (function() {
     if (currentId) {
       state.queueIndex = state.queue.findIndex(x => x.id === currentId);
     }
+    syncNativeQueuePreservingCurrent();
     updateNavButtonsState();
     renderQueueUI();
     savePlaybackMemory(true);
@@ -13677,6 +13787,7 @@ window.GlobalAudioController = (function() {
       state.queueIndex = -1;
     }
     state.manualUpNextIds = [];
+    syncNativeQueuePreservingCurrent();
     showToast('Cola de reproducción limpiada.', 'info');
     updateNavButtonsState();
     renderQueueUI();
@@ -13688,6 +13799,30 @@ window.GlobalAudioController = (function() {
     const target = state.queue[idx];
     if (!target) return;
     state.queueIndex = idx;
+    const bridge = getNativeBridge();
+    if (bridge && state.nativeHasActivePlayback && typeof bridge.playIndex === 'function') {
+      state.track = target;
+      window.currentTrackId = target.id;
+      state.currentTime = 0;
+      state.duration = target.duration ? parseFloat(target.duration) : 0;
+      state.status = 'playing';
+      state.userManuallyPaused = false;
+      state.restoredPending = false;
+      try { bridge.playIndex(idx); } catch (e) { playTrack(target); return; }
+      const url = (typeof previewUrl === 'function') ? previewUrl(target) : (target.audio_url || `/api/audio_file/${target.id}`);
+      if (url && window.wavesurfer && window.wavesurfer._currentUrl !== url) {
+        try { window.wavesurfer._currentUrl = url; window.wavesurfer.load(url); } catch (e) {}
+      }
+      if (window.RodrixWaveformEngine) window.RodrixWaveformEngine.setPlaying(true);
+      if (window.RodrixMusicExperience) {
+        window.RodrixMusicExperience.recordHistory(target.id, 0);
+        window.RodrixMusicExperience.syncPlayerFavoriteButtons();
+      }
+      renderQueueUI();
+      renderUI();
+      savePlaybackMemory(true);
+      return;
+    }
     playTrack(target);
   }
 
@@ -13723,8 +13858,12 @@ window.GlobalAudioController = (function() {
     }
 
     const bridge = getNativeBridge();
-    if (bridge && typeof bridge.setShuffle === 'function') {
-      try { bridge.setShuffle(state.shuffle); } catch (e) {}
+    if (bridge) {
+      // Sincronizar la cola ya barajada/restaurada manteniendo ExoPlayer en orden determinístico
+      syncNativeQueuePreservingCurrent();
+      if (typeof bridge.setShuffle === 'function') {
+        try { bridge.setShuffle(false); } catch (e) {}
+      }
     }
 
     renderShuffleUI();
@@ -14034,8 +14173,8 @@ window.GlobalAudioController = (function() {
   }
 
   function restorePlaybackMemory(serverState, availableTracks) {
-    // Nunca sobrescribir si ya hay reproducción activa o cargada en la sesión actual
-    if (state.track || !Array.isArray(availableTracks) || availableTracks.length === 0) return false;
+    // Nunca sobrescribir si ya hay reproducción activa o cargada en la sesión actual (web o motor nativo Android)
+    if (state.track || state.nativeHasActivePlayback || !Array.isArray(availableTracks) || availableTracks.length === 0) return false;
 
     let localState = null;
     try {
@@ -14139,16 +14278,31 @@ window.GlobalAudioController = (function() {
     const bridge = getNativeBridge();
     if (bridge) {
       state.nativeBridgeActive = true;
-      try { audioEl.pause(); audioEl.muted = true; } catch (e) {}
-      if (state.restoredPending) {
+      try { audioEl.pause(); audioEl.removeAttribute('src'); audioEl.muted = true; } catch (e) {}
+      if (state.restoredPending || !state.nativeHasActivePlayback) {
         const resumePos = state.restoredPositionSec || state.currentTime || 0;
         state.restoredPending = false;
-        syncNativeQueueAndPlay(Math.max(0, state.queueIndex), resumePos);
+        const ok = syncNativeQueueAndPlay(Math.max(0, state.queueIndex), resumePos);
+        if (!ok) {
+          state.status = 'error';
+          if (window.RodrixWaveformEngine) window.RodrixWaveformEngine.setPlaying(false);
+          renderUI();
+          return;
+        }
       } else {
         bridge.play();
       }
       state.status = 'playing';
       if (window.RodrixWaveformEngine) window.RodrixWaveformEngine.setPlaying(true);
+      renderUI();
+      return;
+    } else if (hasAndroidBridgeObject()) {
+      state.nativeBridgeActive = false;
+      state.status = 'error';
+      state.error = 'Motor de reproducción nativo Android no disponible. Exporta el diagnóstico en Ajustes.';
+      try { audioEl.pause(); audioEl.removeAttribute('src'); audioEl.muted = true; } catch (e) {}
+      if (window.RodrixWaveformEngine) window.RodrixWaveformEngine.setPlaying(false);
+      showToast(state.error, 'err');
       renderUI();
       return;
     }
@@ -14224,6 +14378,7 @@ window.GlobalAudioController = (function() {
     state.queueIndex = -1;
     state.restoredPending = false;
     state.restoredPositionSec = 0;
+    state.nativeHasActivePlayback = false;
     pendingSeekOnLoad = null;
     window.currentTrackId = null;
 
@@ -14259,6 +14414,40 @@ window.GlobalAudioController = (function() {
   }
 
   function nextTrack() {
+    const bridge = getNativeBridge();
+    if (bridge && state.nativeHasActivePlayback && typeof bridge.next === 'function') {
+      if (state.queue.length > 0) {
+        let nextIdx = state.queueIndex + 1;
+        if (nextIdx >= state.queue.length) {
+          if (state.repeatMode === 'all') nextIdx = 0;
+          else return;
+        }
+        const nextT = state.queue[nextIdx];
+        try { bridge.next(); } catch (e) {}
+        if (nextT) {
+          state.queueIndex = nextIdx;
+          state.track = nextT;
+          window.currentTrackId = nextT.id;
+          state.currentTime = 0;
+          state.duration = nextT.duration ? parseFloat(nextT.duration) : 0;
+          state.status = 'playing';
+          const url = (typeof previewUrl === 'function') ? previewUrl(nextT) : (nextT.audio_url || `/api/audio_file/${nextT.id}`);
+          if (url && window.wavesurfer && window.wavesurfer._currentUrl !== url) {
+            try { window.wavesurfer._currentUrl = url; window.wavesurfer.load(url); } catch (e) {}
+          }
+          if (window.RodrixMusicExperience) {
+            window.RodrixMusicExperience.recordHistory(nextT.id, 0);
+            window.RodrixMusicExperience.syncPlayerFavoriteButtons();
+          }
+          renderQueueUI();
+          renderUI();
+        }
+      } else {
+        try { bridge.next(); } catch (e) {}
+      }
+      return;
+    }
+
     if (state.queue.length === 0) return;
     let nextIdx = state.queueIndex + 1;
     if (nextIdx >= state.queue.length) {
@@ -14273,6 +14462,44 @@ window.GlobalAudioController = (function() {
   }
 
   function prevTrack() {
+    const bridge = getNativeBridge();
+    if (bridge && state.nativeHasActivePlayback && typeof bridge.previous === 'function') {
+      if (state.currentTime > 3) {
+        seekTo(0);
+        return;
+      }
+      if (state.queue.length > 0) {
+        let prevIdx = state.queueIndex - 1;
+        if (prevIdx < 0) {
+          if (state.repeatMode === 'all') prevIdx = state.queue.length - 1;
+          else { seekTo(0); return; }
+        }
+        const prevT = state.queue[prevIdx];
+        try { bridge.previous(); } catch (e) {}
+        if (prevT) {
+          state.queueIndex = prevIdx;
+          state.track = prevT;
+          window.currentTrackId = prevT.id;
+          state.currentTime = 0;
+          state.duration = prevT.duration ? parseFloat(prevT.duration) : 0;
+          state.status = 'playing';
+          const url = (typeof previewUrl === 'function') ? previewUrl(prevT) : (prevT.audio_url || `/api/audio_file/${prevT.id}`);
+          if (url && window.wavesurfer && window.wavesurfer._currentUrl !== url) {
+            try { window.wavesurfer._currentUrl = url; window.wavesurfer.load(url); } catch (e) {}
+          }
+          if (window.RodrixMusicExperience) {
+            window.RodrixMusicExperience.recordHistory(prevT.id, 0);
+            window.RodrixMusicExperience.syncPlayerFavoriteButtons();
+          }
+          renderQueueUI();
+          renderUI();
+        }
+      } else {
+        try { bridge.previous(); } catch (e) {}
+      }
+      return;
+    }
+
     if (state.queue.length === 0) return;
     if (state.currentTime > 3) {
       seekTo(0);
@@ -14455,24 +14682,71 @@ window.GlobalAudioController = (function() {
       try { data = JSON.parse(rawState); } catch (e) { return; }
     }
     if (!data || typeof data !== 'object') return;
-    state.nativeBridgeActive = true;
 
-    if (data.trackId && (!state.track || String(state.track.id) !== String(data.trackId))) {
-      const found = state.queue.find(x => String(x.id) === String(data.trackId)) ||
-        ((window.$ && (window.$('libList')?._allTracks || [])) || []).find(x => String(x.id) === String(data.trackId));
-      if (found) {
-        state.track = found;
-        window.currentTrackId = found.id;
-        state.queueIndex = state.queue.findIndex(x => String(x.id) === String(found.id));
-        const url = (typeof previewUrl === 'function') ? previewUrl(found) : (found.audio_url || `/api/audio_file/${found.id}`);
-        if (url && window.wavesurfer) {
-          try { window.wavesurfer.load(url); } catch (e) {}
-        }
-        if (window.RodrixMusicExperience) {
-          window.RodrixMusicExperience.recordHistory(found.id, 0);
-          window.RodrixMusicExperience.syncPlayerFavoriteButtons();
-        }
+    // Protección contra paquetes desordenados del puente nativo
+    if (typeof data.seq === 'number' && isFinite(data.seq)) {
+      if (data.seq <= lastNativeSeq) return;
+      lastNativeSeq = data.seq;
+    }
+
+    state.nativeBridgeActive = true;
+    if (typeof data.controllerConnected === 'boolean') {
+      state.nativeControllerConnected = data.controllerConnected;
+    }
+    if (typeof data.foregroundActive === 'boolean') {
+      state.nativeForegroundActive = data.foregroundActive;
+    }
+
+    // Reconciliar cola desde el servicio nativo si la WebView se reabrió mientras reproducía en segundo plano
+    const libTracks = (window.$ && (window.$('libList')?._allTracks || window.$('libList')?._tracks || [])) || [];
+    if (Array.isArray(data.queueIds) && data.queueIds.length > 0 && state.queue.length === 0 && libTracks.length > 0) {
+      const libMap = new Map(libTracks.map(t => [String(t.id), t]));
+      const rebuilt = data.queueIds.map(id => libMap.get(String(id))).filter(Boolean);
+      if (rebuilt.length > 0) {
+        state.queue = rebuilt;
+        if (state.originalQueue.length === 0) state.originalQueue = [...rebuilt];
       }
+    }
+
+    if (data.trackId) {
+      if (data.status && data.status !== 'idle') {
+        state.nativeHasActivePlayback = true;
+        const miniEl = document.getElementById('globalMiniPlayer');
+        if (miniEl) miniEl.classList.add('active');
+        document.body.classList.add('has-gplayer');
+        const legacyPlayer = document.getElementById('player');
+        if (legacyPlayer) legacyPlayer.classList.add('show');
+      }
+
+      if (!state.track || String(state.track.id) !== String(data.trackId)) {
+        const found = state.queue.find(x => String(x.id) === String(data.trackId)) ||
+          libTracks.find(x => String(x.id) === String(data.trackId));
+        if (found) {
+          state.track = found;
+          window.currentTrackId = found.id;
+          const idxInQueue = state.queue.findIndex(x => String(x.id) === String(found.id));
+          if (idxInQueue >= 0) {
+            state.queueIndex = idxInQueue;
+          } else if (typeof data.queueIndex === 'number' && data.queueIndex >= 0) {
+            state.queueIndex = data.queueIndex;
+          }
+          const url = (typeof previewUrl === 'function') ? previewUrl(found) : (found.audio_url || `/api/audio_file/${found.id}`);
+          if (url && window.wavesurfer && window.wavesurfer._currentUrl !== url) {
+            try {
+              window.wavesurfer._currentUrl = url;
+              window.wavesurfer.load(url);
+            } catch (e) {}
+          }
+          if (window.RodrixMusicExperience) {
+            window.RodrixMusicExperience.recordHistory(found.id, 0);
+            window.RodrixMusicExperience.syncPlayerFavoriteButtons();
+          }
+        }
+      } else if (typeof data.queueIndex === 'number' && data.queueIndex >= 0 && data.queueIndex < state.queue.length) {
+        state.queueIndex = data.queueIndex;
+      }
+    } else if (data.status === 'idle') {
+      state.nativeHasActivePlayback = false;
     }
 
     if (typeof data.currentTimeSec === 'number' && isFinite(data.currentTimeSec)) {
@@ -14484,8 +14758,47 @@ window.GlobalAudioController = (function() {
     if (data.status && ['idle', 'loading', 'playing', 'paused', 'error'].includes(data.status)) {
       state.status = data.status;
     }
-    if (typeof data.shuffle === 'boolean') state.shuffle = data.shuffle;
+    // No sobrescribir state.shuffle=true con false de ExoPlayer cuando JS controla el orden explícito de la cola
+    if (data.shuffle === true) state.shuffle = true;
     if (data.repeatMode && ['none', 'all', 'one'].includes(data.repeatMode)) state.repeatMode = data.repeatMode;
+
+    // Sincronizar temporizador de apagado desde el servicio nativo (fuente de verdad en segundo plano)
+    if (typeof data.sleepTimerMode === 'string' && ['off', 'duration', 'end_of_track'].includes(data.sleepTimerMode)) {
+      if (data.sleepTimerMode === 'off' && state.sleepTimer.mode !== 'off') {
+        state.sleepTimer = { mode: 'off', endsAtMs: 0, minutes: 0 };
+        saveSleepTimerStorage();
+      } else if (data.sleepTimerMode === 'end_of_track') {
+        state.sleepTimer = { mode: 'end_of_track', endsAtMs: 0, minutes: 0 };
+      } else if (data.sleepTimerMode === 'duration') {
+        const wallMs = Number(data.sleepTimerEndsAtWallMs || 0);
+        const remSec = Number(data.sleepTimerRemainingSec || 0);
+        const endsAtMs = wallMs > Date.now() ? wallMs : (remSec > 0 ? Date.now() + remSec * 1000 : 0);
+        if (endsAtMs > Date.now()) {
+          state.sleepTimer = {
+            mode: 'duration',
+            endsAtMs,
+            minutes: state.sleepTimer.minutes || Math.max(1, Math.round((endsAtMs - Date.now()) / 60000))
+          };
+        }
+      }
+    }
+
+    // Superficie visible de errores nativos (sin fallbacks silenciosos)
+    if (typeof data.lastErrorMessage === 'string' && data.lastErrorMessage.trim()) {
+      const errMsg = data.lastErrorMessage.trim();
+      state.nativeLastError = errMsg;
+      if (state.status === 'error') {
+        state.error = errMsg;
+      }
+      if (errMsg !== lastReportedNativeError && (state.status === 'error' || Number(data.lastHttpStatus || 0) >= 400)) {
+        lastReportedNativeError = errMsg;
+        showToast(`Audio Android: ${errMsg}`, 'err');
+      }
+    } else if (state.status === 'playing') {
+      state.nativeLastError = '';
+      lastReportedNativeError = '';
+      state.error = null;
+    }
 
     if (window.RodrixWaveformEngine) {
       window.RodrixWaveformEngine.setPlaying(state.status === 'playing');
@@ -14978,6 +15291,10 @@ window.GlobalAudioController = (function() {
     // Detener reproducción y limpiar cachés locales al cerrar sesión
     document.querySelectorAll('a[href="/api/logout"]').forEach(a => {
       a.addEventListener('click', () => {
+        const bridge = getNativeBridge();
+        if (bridge && typeof bridge.onLogout === 'function') {
+          try { bridge.onLogout(); } catch (e) {}
+        }
         close();
         clearPlaybackMemoryLocal();
         if (window.RodrixMusicExperience) window.RodrixMusicExperience.clearLocalCache();
@@ -15083,6 +15400,9 @@ window.GlobalAudioController = (function() {
     restorePlaybackMemory,
     savePlaybackMemory,
     _onNativeState,
+    isNativeMode: () => Boolean(state.nativeBridgeActive),
+    exportAndroidDiagnostics,
+    getAndroidDiagnosticsReport,
     getCurrentTime: () => state.currentTime,
     getDuration: () => state.duration,
     isPlaying: () => (state.status === 'playing'),
