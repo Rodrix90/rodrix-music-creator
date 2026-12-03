@@ -2096,7 +2096,7 @@ def create_studio_router(
             content={
                 "ok": True,
                 "default_engine_id": mengine.DEFAULT_ENGINE_ID,
-                "engines": mengine.list_all_engines_public(),
+                "engines": [e for e in mengine.list_all_engines_public() if e.get("engine_id") in ('udio_suno_v6', 'udio_suno_v6_mini', 'udio_suno_v6_wild', 'udio_minimax_music') and e.get("provider_id") == "udioapi_pro"],
                 "status_labels": mengine.STATUS_LABELS_ES,
                 "rating_criteria": [
                     {"key": k, "label": lbl} for k, lbl in mengine.SUBJECTIVE_RATING_CRITERIA
@@ -2113,7 +2113,7 @@ def create_studio_router(
         _ = _extract_email(current_user)
         balances = await mengine.query_provider_balances(force_refresh=refresh)
         return JSONResponse(
-            content={"ok": True, "balances": balances},
+            content={"ok": True, "balances": {k: v for k, v in balances.items() if k == "udioapi_pro"}},
             headers={"Cache-Control": "no-store, no-cache, must-revalidate"},
         )
 
@@ -2128,6 +2128,10 @@ def create_studio_router(
             engine_ids = [engine_ids]
         if not engine_ids:
             engine_ids = [mengine.DEFAULT_ENGINE_ID]
+        for raw in engine_ids:
+            eid = mengine.resolve_engine_id(str(raw))
+            if mengine is None or eid not in ('udio_suno_v6', 'udio_suno_v6_mini', 'udio_suno_v6_wild', 'udio_minimax_music') or mengine.get_engine_spec(eid).get("provider_id") != "udioapi_pro":
+                raise HTTPException(status_code=400, detail="Motor no autorizado: solo UdioAPI Pro v2.")
         dur_min = float(payload.get("duration_minutes") or 3.0)
         include_wav = bool(payload.get("include_wav", False))
         est = mengine.estimate_generation_cost(engine_ids, duration_minutes=dur_min, include_wav=include_wav)
@@ -2174,6 +2178,8 @@ def create_studio_router(
         clean_eids: List[str] = []
         for raw in raw_eids:
             eid = mengine.resolve_engine_id(str(raw))
+            if mengine is None or eid not in ('udio_suno_v6', 'udio_suno_v6_mini', 'udio_suno_v6_wild', 'udio_minimax_music') or mengine.get_engine_spec(eid).get("provider_id") != "udioapi_pro":
+                raise HTTPException(status_code=400, detail="Motor no autorizado: solo UdioAPI Pro v2.")
             if eid not in clean_eids:
                 clean_eids.append(eid)
         if len(clean_eids) < 2:

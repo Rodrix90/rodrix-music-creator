@@ -5187,6 +5187,8 @@ async def transform_audio(
             if multi_engine_registry is not None
             else "udio_suno_v6"
         )
+        if multi_engine_registry is None or eff_engine_id not in ('udio_suno_v6', 'udio_suno_v6_mini', 'udio_suno_v6_wild', 'udio_minimax_music') or multi_engine_registry.get_engine_spec(eff_engine_id).get("provider_id") != "udioapi_pro":
+            raise HTTPException(status_code=400, detail="Motor no autorizado: solo UdioAPI Pro v2.")
         is_chirp_engine = (
             multi_engine_registry.is_udio_chirp_engine(eff_engine_id)
             if multi_engine_registry is not None
@@ -7290,6 +7292,8 @@ async def run_transform_task(
                 if multi_engine_registry is not None
                 else {"commercial_name": "Suno V6", "version": model, "provider_id": "udioapi_pro", "provider_name": "UdioAPI Pro v2", "model_id": model, "pricing": {"credits_per_request": get_udio_model_credits(model)}}
             )
+            if multi_engine_registry is None or eff_engine_id not in ('udio_suno_v6', 'udio_suno_v6_mini', 'udio_suno_v6_wild', 'udio_minimax_music') or multi_engine_registry.get_engine_spec(eff_engine_id).get("provider_id") != "udioapi_pro":
+                raise HTTPException(status_code=400, detail="Motor no autorizado: solo UdioAPI Pro v2.")
             use_chirp_flow = (
                 multi_engine_registry.is_udio_chirp_engine(eff_engine_id)
                 if multi_engine_registry is not None
@@ -9659,6 +9663,8 @@ def _launch_comparison_engine_task(
     vocal_gender: str = "random",
     exclude_styles: str = "",
 ) -> dict:
+    if multi_engine_registry is None or engine_id not in ('udio_suno_v6', 'udio_suno_v6_mini', 'udio_suno_v6_wild', 'udio_minimax_music') or multi_engine_registry.get_engine_spec(engine_id).get("provider_id") != "udioapi_pro":
+        raise HTTPException(status_code=400, detail="Motor no autorizado: solo UdioAPI Pro v2.")
     spec = multi_engine_registry.get_engine_spec(engine_id)
     tid = str(uuid.uuid4())
     now_ts = time.time()

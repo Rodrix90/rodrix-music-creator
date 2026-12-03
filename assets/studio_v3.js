@@ -2709,8 +2709,8 @@
       loading = true;
       try {
         const res = await apiJson('/api/engines/catalog');
-        catalog = res.engines || [];
-        defaultEngineId = res.default_engine_id || 'udio_suno_v6';
+        catalog = (res.engines || []).filter(e => ['udio_suno_v6', 'udio_suno_v6_mini', 'udio_suno_v6_wild', 'udio_minimax_music'].includes(e.engine_id) && e.provider_id === 'udioapi_pro');
+        defaultEngineId = 'udio_suno_v6';
         ratingCriteria = res.rating_criteria || [];
         if (!catalog.some((e) => e.engine_id === selectedEngineId)) {
           selectedEngineId = defaultEngineId;
