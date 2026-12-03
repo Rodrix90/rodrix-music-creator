@@ -55,3 +55,8 @@ users.json
 walkman.jpg
 generar_token_gdrive.py
 iniciar_autorizacion.html
+
+# Rodrix Music Studio 3.0.0 — Activos locales, cachés de análisis y snapshots runtime
+studio_assets/
+studio_cache/
+rodrix_studio_v3.json

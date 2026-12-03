@@ -36,7 +36,10 @@ class TestPhase2StudioPro(unittest.TestCase):
         self.assertIn('id="studioModeSwitch"', self.index_content)
         self.assertIn('id="btnModeAssistant"', self.index_content)
         self.assertIn('id="btnModePro"', self.index_content)
-        self.assertIn('id="mobileModeToggle"', self.index_content)
+        # En móvil el selector dual reside en el menú desplegable (#drawerModeToggle + #drawerModeBadge)
+        self.assertIn('id="drawerModeToggle"', self.index_content)
+        self.assertIn('id="drawerModeBadge"', self.index_content)
+        self.assertIn('onclick="toggleStudioMode()"', self.index_content)
 
     def test_dual_mode_javascript_controllers(self):
         self.assertIn("function setStudioMode(", self.index_content)

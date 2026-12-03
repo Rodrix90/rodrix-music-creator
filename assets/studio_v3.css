@@ -1,0 +1,605 @@
+/* ==========================================================================
+   RODRIX MUSIC STUDIO 3.0.0 — STUDIO CONSOLE STYLES
+   Módulos: Music Studio Dashboard · Rodrix Hi-Fi · Album Studio · Mi Discografía
+   ========================================================================== */
+
+/* Sidebar grouped navigation */
+.sidebar .nav-group-label {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: rgba(148, 163, 184, 0.72);
+  padding: 12px 12px 4px;
+  margin-top: 2px;
+  user-select: none;
+}
+.sidebar .nav-group-label:first-child {
+  padding-top: 4px;
+  margin-top: 0;
+}
+.sidebar-brand-sub {
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  color: #94A3B8;
+  font-weight: 600;
+  margin-top: 2px;
+}
+
+/* Shared Studio v3 layout primitives */
+.st-grid-kpi {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.st-kpi-card {
+  background: linear-gradient(155deg, rgba(24, 27, 46, 0.94), rgba(15, 18, 34, 0.94));
+  border: 1px solid rgba(129, 140, 248, 0.2);
+  border-radius: 14px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: transform 0.18s ease, border-color 0.18s ease;
+}
+.st-kpi-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(129, 140, 248, 0.45);
+}
+.st-kpi-label {
+  font-size: 11px;
+  color: #94A3B8;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.st-kpi-val {
+  font-size: 26px;
+  font-weight: 800;
+  color: #F8FAFC;
+  line-height: 1.15;
+}
+.st-kpi-sub {
+  font-size: 11px;
+  color: #64748B;
+}
+
+.st-hero-banner {
+  background: radial-gradient(circle at top right, rgba(99, 102, 241, 0.26), transparent 55%),
+              linear-gradient(135deg, rgba(17, 20, 38, 0.96), rgba(12, 14, 28, 0.96));
+  border: 1px solid rgba(129, 140, 248, 0.3);
+  border-radius: 16px;
+  padding: 20px 22px;
+  margin-bottom: 18px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.st-hero-title {
+  font-size: 22px;
+  font-weight: 800;
+  color: #F8FAFC;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.st-hero-sub {
+  font-size: 12.5px;
+  color: #CBD5E1;
+  margin: 5px 0 0;
+}
+
+.st-quick-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 10px;
+  margin-bottom: 18px;
+}
+.st-quick-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  background: rgba(18, 21, 38, 0.85);
+  color: #E2E8F0;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.16s ease;
+}
+.st-quick-btn:hover {
+  background: rgba(99, 102, 241, 0.16);
+  border-color: rgba(129, 140, 248, 0.48);
+  color: #FFFFFF;
+}
+.st-quick-btn i {
+  font-size: 19px;
+  color: #818CF8;
+  flex-shrink: 0;
+}
+
+.st-section-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  gap: 14px;
+  margin-bottom: 16px;
+}
+.st-card {
+  background: rgba(17, 20, 36, 0.92);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 14px;
+  padding: 16px;
+}
+.st-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.st-card-head h3 {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 800;
+  color: #F8FAFC;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.st-list-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid rgba(148, 163, 184, 0.1);
+  margin-bottom: 8px;
+}
+.st-list-row:last-child {
+  margin-bottom: 0;
+}
+.st-row-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+.st-thumb {
+  width: 42px;
+  height: 42px;
+  border-radius: 8px;
+  object-fit: cover;
+  background: rgba(99, 102, 241, 0.18);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #A5B4FC;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+.st-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.st-row-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #F8FAFC;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.st-row-meta {
+  font-size: 11px;
+  color: #94A3B8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Badges */
+.st-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.72);
+  color: #CBD5E1;
+}
+.st-pill.emerald {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(52, 211, 153, 0.4);
+  color: #6EE7B7;
+}
+.st-pill.amber {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(251, 191, 36, 0.4);
+  color: #FCD34D;
+}
+.st-pill.indigo {
+  background: rgba(99, 102, 241, 0.18);
+  border-color: rgba(129, 140, 248, 0.45);
+  color: #C7D2FE;
+}
+.st-pill.rose {
+  background: rgba(244, 63, 94, 0.14);
+  border-color: rgba(251, 113, 133, 0.42);
+  color: #FDA4AF;
+}
+
+/* Hi-Fi Studio Console */
+.hifi-layout {
+  display: grid;
+  grid-template-columns: minmax(260px, 320px) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+.hifi-track-list {
+  max-height: 540px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.hifi-track-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.12);
+  background: rgba(15, 23, 42, 0.55);
+  color: #E2E8F0;
+  cursor: pointer;
+  text-align: left;
+  width: 100%;
+}
+.hifi-track-item:hover,
+.hifi-track-item.active {
+  border-color: rgba(129, 140, 248, 0.58);
+  background: rgba(99, 102, 241, 0.16);
+}
+
+.hifi-meters-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 9px;
+  margin: 12px 0;
+}
+.hifi-metric-box {
+  background: rgba(10, 13, 28, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+.hifi-metric-box .lbl {
+  font-size: 10px;
+  color: #94A3B8;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  font-weight: 700;
+}
+.hifi-metric-box .val {
+  font-size: 17px;
+  font-weight: 800;
+  color: #F8FAFC;
+  margin-top: 3px;
+}
+.hifi-metric-box .src {
+  font-size: 9.5px;
+  color: #64748B;
+  margin-top: 2px;
+}
+
+.hifi-canvas-wrap {
+  background: #080A16;
+  border: 1px solid rgba(129, 140, 248, 0.22);
+  border-radius: 10px;
+  padding: 10px;
+  margin-bottom: 10px;
+}
+.hifi-canvas-wrap canvas {
+  width: 100%;
+  height: 110px;
+  display: block;
+}
+.hifi-spectrogram-img {
+  width: 100%;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  display: block;
+}
+
+.hifi-balance-bar {
+  position: relative;
+  height: 12px;
+  background: rgba(30, 41, 59, 0.9);
+  border-radius: 999px;
+  overflow: hidden;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+}
+.hifi-balance-center {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: rgba(248, 250, 252, 0.55);
+}
+.hifi-balance-marker {
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  width: 14px;
+  border-radius: 999px;
+  background: #38BDF8;
+  transform: translateX(-50%);
+}
+
+.hifi-controls-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 10px;
+}
+.hifi-slider-field {
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: 10px;
+  padding: 9px 11px;
+}
+.hifi-slider-field label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: #CBD5E1;
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+.hifi-slider-field input[type="range"] {
+  width: 100%;
+}
+
+/* Album Studio */
+.alb-layout {
+  display: grid;
+  grid-template-columns: minmax(250px, 300px) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+.alb-subtabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+  padding-bottom: 10px;
+}
+.alb-subtab-btn {
+  padding: 7px 13px;
+  border-radius: 9px;
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  background: rgba(15, 23, 42, 0.65);
+  color: #CBD5E1;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.alb-subtab-btn.active {
+  background: rgba(99, 102, 241, 0.26);
+  border-color: rgba(129, 140, 248, 0.6);
+  color: #FFFFFF;
+}
+.alb-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
+}
+.alb-cover-preview {
+  width: 220px;
+  height: 220px;
+  border-radius: 14px;
+  border: 1px solid rgba(129, 140, 248, 0.35);
+  background: linear-gradient(135deg, #111827, #1E1B4B);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #94A3B8;
+  flex-shrink: 0;
+}
+.alb-cover-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.alb-track-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.62);
+  border: 1px solid rgba(148, 163, 184, 0.15);
+  margin-bottom: 7px;
+  flex-wrap: wrap;
+}
+.alb-track-row[draggable="true"] {
+  cursor: grab;
+}
+.alb-track-row.drag-over {
+  border-color: #818CF8;
+  background: rgba(99, 102, 241, 0.2);
+}
+
+.alb-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+.alb-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.alb-table th,
+.alb-table td {
+  padding: 8px 9px;
+  text-align: left;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+}
+.alb-table th {
+  color: #94A3B8;
+  font-size: 10.5px;
+  text-transform: uppercase;
+}
+
+/* Mi Discografía */
+.disco-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
+  gap: 14px;
+}
+.disco-card {
+  background: rgba(17, 20, 36, 0.94);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  border-radius: 14px;
+  overflow: hidden;
+  cursor: pointer;
+  transition: transform 0.18s ease, border-color 0.18s ease;
+  display: flex;
+  flex-direction: column;
+}
+.disco-card:hover {
+  transform: translateY(-3px);
+  border-color: rgba(129, 140, 248, 0.55);
+}
+.disco-cover-box {
+  aspect-ratio: 1 / 1;
+  width: 100%;
+  background: linear-gradient(135deg, #1E1B4B, #0F172A);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  position: relative;
+}
+.disco-cover-box img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.disco-card-body {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.disco-detail-hero {
+  display: flex;
+  gap: 18px;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  margin-bottom: 16px;
+}
+.disco-detail-cover {
+  width: 210px;
+  height: 210px;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid rgba(129, 140, 248, 0.35);
+  background: linear-gradient(135deg, #1E1B4B, #0F172A);
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.disco-detail-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.disco-toolbar {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: 14px;
+}
+.disco-toolbar input,
+.disco-toolbar select {
+  width: auto !important;
+  min-width: 135px;
+  flex: 1 1 140px;
+}
+
+/* Quality selector pill in Music Experience */
+.mx-quality-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(129, 140, 248, 0.28);
+  font-size: 11px;
+  color: #CBD5E1;
+}
+.mx-quality-bar select {
+  background: transparent;
+  border: none;
+  color: #A5B4FC;
+  font-weight: 700;
+  font-size: 11px;
+  padding: 0 2px;
+  width: auto !important;
+}
+
+/* Responsive adjustments */
+@media (max-width: 960px) {
+  .hifi-layout,
+  .alb-layout {
+    grid-template-columns: 1fr;
+  }
+  .hifi-track-list {
+    max-height: 240px;
+  }
+}
+@media (max-width: 640px) {
+  .st-hero-title {
+    font-size: 18px;
+  }
+  .alb-cover-preview,
+  .disco-detail-cover {
+    width: 160px;
+    height: 160px;
+  }
+  .st-grid-kpi {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .st-quick-actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .disco-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

@@ -55,12 +55,23 @@ try:
     import lyrics_composer_engine
 except ImportError:
     lyrics_composer_engine = None
+try:
+    import studio_store
+    import hifi_audio_engine
+    import album_export_engine
+    import studio_router
+except ImportError as _studio_imp_err:
+    print(f"[STUDIO] Aviso importando módulos Studio 3.0: {_studio_imp_err}")
+    studio_store = None
+    hifi_audio_engine = None
+    album_export_engine = None
+    studio_router = None
 
 # Cargar variables de entorno en desarrollo local (en Render se inyectan en el entorno del contenedor)
 if not os.environ.get("RENDER"):
     load_dotenv()
 
-app = FastAPI(title="Rodrix Music Creator - Udio Engine", version="3.0")
+app = FastAPI(title="Rodrix Music Studio 3.0 - Create · Produce · Master · Listen", version="3.0.0")
 
 assets_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
 if os.path.exists(assets_dir):
@@ -2263,22 +2274,121 @@ _MUSIC_EXP_CLOUD_HYDRATED = False
 _MUSIC_EXP_PENDING_SYNC_TASK = None
 _MUSIC_EXP_PENDING_MIN_DELAY = 60.0
 _MUSIC_EXP_SYNC_LOCK = None
-RODRIX_PRODUCT_NAME = "RODRIX MUSIC CREATOR"
-RODRIX_WEB_VERSION = "2.2.1"
+RODRIX_PRODUCT_NAME = "RODRIX MUSIC STUDIO"
+RODRIX_PRODUCT_SUBTITLE = "Create · Produce · Master · Listen"
+RODRIX_WEB_VERSION = "3.0.0"
 RODRIX_APK_VERSION_NAME = "2.1.0"
 RODRIX_APK_VERSION_CODE = 3
+
+STUDIO_STORE = (
+    studio_store.StudioStore(_get_db_path, json_backup_path="rodrix_studio_v3.json")
+    if studio_store is not None else None
+)
+_STUDIO_CLOUD_FILE = "rodrix_studio_v3.json"
+_LAST_STUDIO_DRIVE_SYNC_TS = 0.0
+_STUDIO_CLOUD_HYDRATED = False
+_STUDIO_PENDING_SYNC_TASK = None
+_STUDIO_PENDING_MIN_DELAY = 60.0
+_STUDIO_SYNC_LOCK = None
 
 def get_app_version_info() -> dict:
     """Fuente centralizada y única de versionado (Web, APK Android, versionCode y Schema)."""
     apk_path = os.path.join(os.getcwd(), "Rodrix_Music_Creator.apk")
     return {
         "product": RODRIX_PRODUCT_NAME,
+        "subtitle": RODRIX_PRODUCT_SUBTITLE,
         "web_version": RODRIX_WEB_VERSION,
         "apk_version": RODRIX_APK_VERSION_NAME,
         "apk_version_code": RODRIX_APK_VERSION_CODE,
         "apk_available": os.path.exists(apk_path),
         "persistence_schema_version": getattr(music_experience, "SCHEMA_VERSION", 2) if music_experience is not None else 0,
+        "studio_schema_version": getattr(studio_store, "STUDIO_SCHEMA_VERSION", 3) if studio_store is not None else 0,
     }
+
+async def gdrive_sync_studio_to_cloud(force: bool = False):
+    """Sincroniza el catálogo aditivo de RODRIX MUSIC STUDIO 3.0 (Hi-Fi, Album Studio, Mi Discografía) en Google Drive."""
+    global _LAST_STUDIO_DRIVE_SYNC_TS, _STUDIO_SYNC_LOCK
+    if STUDIO_STORE is None or os.environ.get("RODRIX_DISABLE_GDRIVE_NETWORK") == "1":
+        return False
+    if _STUDIO_SYNC_LOCK is None:
+        _STUDIO_SYNC_LOCK = asyncio.Lock()
+
+    async with _STUDIO_SYNC_LOCK:
+        now = time.time()
+        min_interval = 2.0 if force else 45.0
+        if (now - _LAST_STUDIO_DRIVE_SYNC_TS) < min_interval:
+            return False
+        STUDIO_STORE.save_local_json_backup()
+        snap = STUDIO_STORE.export_cloud_snapshot()
+        has_rows = any(len(v) > 0 for v in (snap.get("tables") or {}).values())
+        if not has_rows and not _STUDIO_CLOUD_HYDRATED:
+            return False
+        content_bytes = json.dumps(snap, indent=2, ensure_ascii=False).encode("utf-8")
+        for attempt in range(3):
+            try:
+                token = await gdrive_get_access_token()
+                if not token:
+                    return False
+                await gdrive_upload_or_update(_STUDIO_CLOUD_FILE, content_bytes, "application/json", GDRIVE_FOLDER_ID)
+                _LAST_STUDIO_DRIVE_SYNC_TS = time.time()
+                return True
+            except Exception as e:
+                if attempt < 2:
+                    await asyncio.sleep(2.0 * (attempt + 1))
+                else:
+                    print(f"[GDRIVE] Aviso sincronizando Rodrix Music Studio 3.0: {sanitize_logs_text(str(e))}")
+        return False
+
+async def gdrive_sync_studio_from_cloud():
+    """Hidrata datos de Hi-Fi, Album Studio y Mi Discografía desde Google Drive al iniciar."""
+    global _STUDIO_CLOUD_HYDRATED
+    if STUDIO_STORE is None or os.environ.get("RODRIX_DISABLE_GDRIVE_NETWORK") == "1":
+        return
+    try:
+        token = await gdrive_get_access_token()
+        if not token:
+            return
+        file_info = await gdrive_find_file(_STUDIO_CLOUD_FILE, GDRIVE_FOLDER_ID, token)
+        if not file_info or not file_info.get("id"):
+            _STUDIO_CLOUD_HYDRATED = True
+            return
+        raw_bytes = await gdrive_download_file_bytes(file_info["id"], token)
+        if raw_bytes:
+            parsed = json.loads(raw_bytes.decode("utf-8"))
+            STUDIO_STORE.merge_cloud_snapshot(parsed)
+        _STUDIO_CLOUD_HYDRATED = True
+    except Exception as e:
+        print(f"[GDRIVE] Aviso restaurando Rodrix Music Studio 3.0: {sanitize_logs_text(str(e))}")
+
+async def _run_coalesced_studio_sync(delay_sec: float, force: bool):
+    global _STUDIO_PENDING_SYNC_TASK
+    try:
+        if delay_sec > 0:
+            await asyncio.sleep(delay_sec)
+        await gdrive_sync_studio_to_cloud(force=force)
+    except asyncio.CancelledError:
+        return
+    finally:
+        _STUDIO_PENDING_SYNC_TASK = None
+
+def _schedule_studio_drive_sync(force: bool = False, reason: str = "update"):
+    global _STUDIO_PENDING_SYNC_TASK, _STUDIO_PENDING_MIN_DELAY
+    if STUDIO_STORE is None or os.environ.get("RODRIX_DISABLE_GDRIVE_NETWORK") == "1":
+        return
+    desired_delay = 3.0 if force else 45.0
+    try:
+        loop = asyncio.get_event_loop()
+        if not loop.is_running():
+            return
+        if _STUDIO_PENDING_SYNC_TASK is not None and not _STUDIO_PENDING_SYNC_TASK.done():
+            if force and _STUDIO_PENDING_MIN_DELAY > desired_delay:
+                _STUDIO_PENDING_SYNC_TASK.cancel()
+            else:
+                return
+        _STUDIO_PENDING_MIN_DELAY = desired_delay
+        _STUDIO_PENDING_SYNC_TASK = loop.create_task(_run_coalesced_studio_sync(desired_delay, force=force))
+    except Exception:
+        pass
 
 async def gdrive_sync_music_experience_to_cloud(force: bool = False):
     """
@@ -2421,6 +2531,15 @@ async def startup_event():
         await gdrive_sync_music_experience_from_cloud()
     except Exception as e:
         print(f"[GDRIVE] Aviso en inicio al leer Rodrix Music Experience: {e}")
+
+    # 3C. Inicializar y restaurar Rodrix Music Studio 3.0 (Hi-Fi, Album Studio, Mi Discografía)
+    if STUDIO_STORE is not None:
+        try:
+            STUDIO_STORE.ensure_schema()
+            STUDIO_STORE.mark_interrupted_jobs_recoverable()
+            await gdrive_sync_studio_from_cloud()
+        except Exception as e:
+            print(f"[GDRIVE] Aviso en inicio al leer Rodrix Music Studio 3.0: {e}")
 
     # 4. Restaurar tareas de generación pendientes desde almacenamiento duradero
     try:
@@ -7102,6 +7221,8 @@ async def run_transform_task(
                             "title": ttitle,
                             "audio_url": taudio_cached,
                             "raw_audio_url": taudio,
+                            "provider_work_id": str(TASKS.get(task_id, {}).get("work_id") or TASKS.get(task_id, {}).get("provider_work_id") or ""),
+                            "provider_audio_id": str(t.get("audio_id") or t.get("id") or ""),
                             "cloud_backup": cloud_backup,
                             "image_url": timage,
                             "duration": tduration,
@@ -7736,9 +7857,9 @@ def _validate_user_track_ids(current_user: str, track_ids: list) -> tuple[list, 
 @app.get("/manifest.webmanifest")
 async def serve_pwa_manifest():
     manifest = {
-        "name": "Rodrix Music Creator 4.0",
-        "short_name": "Rodrix Music",
-        "description": "Plataforma integral de creación, producción, organización y reproducción musical.",
+        "name": "Rodrix Music Studio 3.0",
+        "short_name": "Rodrix Studio",
+        "description": "RODRIX MUSIC STUDIO — Create · Produce · Master · Listen.",
         "start_url": "/",
         "scope": "/",
         "display": "standalone",
@@ -8037,6 +8158,21 @@ async def api_health_check():
             "zero_cost": True
         },
         "midi_himnario_discontinued": True,
+        "music_studio": {
+            "enabled": STUDIO_STORE is not None,
+            "product": RODRIX_PRODUCT_NAME,
+            "subtitle": RODRIX_PRODUCT_SUBTITLE,
+            "version": RODRIX_WEB_VERSION,
+            "schema_version": getattr(studio_store, "STUDIO_SCHEMA_VERSION", 3) if studio_store is not None else 0,
+            "store_ready": bool(STUDIO_STORE is not None),
+            "cloud_hydrated": _STUDIO_CLOUD_HYDRATED,
+            "modules": {
+                "dashboard": STUDIO_STORE is not None,
+                "hifi": hifi_audio_engine is not None,
+                "album_studio": album_export_engine is not None,
+                "discography": STUDIO_STORE is not None,
+            },
+        },
         "music_experience": {
             "enabled": MUSIC_EXPERIENCE_STORE is not None,
             "store_ready": bool(
@@ -9237,6 +9373,25 @@ async def api_serve_amp_preview_audio(filename: str):
             raise HTTPException(status_code=404, detail="Audio de preescucha de amplificador no encontrado")
     return FileResponse(path=full_p, media_type="audio/mpeg", filename=clean_name)
 
+
+if studio_router is not None and STUDIO_STORE is not None:
+    STUDIO_STORE.ensure_schema()
+    app.include_router(
+        studio_router.create_studio_router(
+            store=STUDIO_STORE,
+            get_current_user_dep=get_current_user,
+            load_library_fn=lambda: load_library(),
+            user_has_drive_permission_fn=lambda email, perm='read': user_has_drive_permission(email, perm),
+            get_or_download_audio_file_fn=lambda *a, **kw: get_or_download_audio_file(*a, **kw),
+            gdrive_get_token_fn=lambda: gdrive_get_access_token(),
+            gdrive_folder_id=GDRIVE_FOLDER_ID,
+            admin_email=ADMIN_EMAIL,
+            tracks_dir=TRACKS_DIR,
+            udio_api_key_getter=lambda: os.environ.get("UDIO_API_KEY", UDIO_API_KEY or "").strip(),
+            schedule_studio_drive_sync_fn=_schedule_studio_drive_sync,
+            music_experience_store=MUSIC_EXPERIENCE_STORE,
+        )
+    )
 
 if __name__ == "__main__":
     import uvicorn

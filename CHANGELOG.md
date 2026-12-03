@@ -1,4 +1,30 @@
-# Changelog — Rodrix Music Creator 4.0 / Rodrix Music Experience
+# Changelog — Rodrix Music Studio 3.0.0
+
+## [3.0.0] - 2026-12-03
+
+### Evolución integral a RODRIX MUSIC STUDIO (Create · Produce · Master · Listen) — sin requerir reinstalar APK 2.1.0
+- **Fase 1 — Rodrix Hi-Fi (`hifi_audio_engine.py`, `studio_router.py`, `assets/studio_v3.js`)**:
+  - Auditoría técnica oficial de UdioAPI WAV (`POST /api/v2/wav/generate` y `GET /api/v2/wav/status`): integración completa implementada con pre-verificación de elegibilidad, almacenamiento de `provider_work_id` y `provider_audio_id` en nuevas generaciones, y confirmación explícita obligatoria (`confirm_credit_spend: true`) para evitar cualquier consumo accidental de créditos.
+  - Clasificación estricta y verificable de procedencia sonora en 7 categorías (`verified_lossless_original`, `provider_wav`, `derived_from_lossless`, `high_quality_compressed_original`, `compressed_original`, `recompressed_from_lossy`, `converted_from_lossy`) sin falsificar calidad sin pérdidas por extensión, tamaño o sobremuestreo.
+  - Preservación inmutable del archivo original (`is_immutable_original`) con integridad SHA-256 en streaming (bloques de 256 KB) y copias derivadas independientes en `studio_audio_assets`.
+  - Analizador de audio real con FFprobe + FFmpeg EBU R128 (`LUFS integrado`, `LRA`, `True Peak dBTP`), `astats` (`RMS`, `Peak`, recorte/clipping, balance estéreo), espectro FFT de 32 bandas, envolvente de forma de onda (120 picos) y espectrograma PNG real (`showspectrumpic`).
+  - Motor de masterización profesional de doble pasada (`loudnorm`) con **13 perfiles de estudio** (incluyendo *Transparent Hi-Fi*, *Streaming Balanced*, *Streaming Modern*, *Warm Analog*, *Acoustic Natural*, *Vocal Forward*, *Worship Arena*, *Rock Punch*, *Electronic Club*, *Lo-Fi Vintage*, *Podcast / Voice Clarity*, *Dynamic Master* y *Loud Radio*), dithering triangular (`aresample=dither_method=triangular`) ante reducción de profundidad de bits, límite seguro de concurrencia (`HEAVY_FFMPEG_SEMAPHORE = 1`) apto para Render 512 MB RAM, comparación A/B compensada por sonoridad (LUFS-matched) y exportación multiformato (WAV 16/24-bit, FLAC, MP3 320 kbps, M4A AAC 256 kbps, OGG Vorbis) con aviso transparente sobre conversiones desde origen comprimido.
+- **Fase 2 — Rodrix Album Studio (`album_export_engine.py`, `studio_store.py`, `studio_router.py`, `assets/studio_v3.js`)**:
+  - Gestión completa de proyectos discográficos (`album`, `ep`, `single`, `compilation`, `live`, `special_edition`, `custom`) con metadatos editoriales, créditos de producción e identificadores opcionales ISRC/UPC (nunca inventados).
+  - Gestión de pistas por referencia sin duplicar audios ni borrar canciones originales de la biblioteca al quitarlas de un proyecto; selección múltiple desde Biblioteca/Favoritos/Hi-Fi, reordenamiento drag-and-drop y botones accesibles ▲/▼, selector de versión/master por pista y ajuste de ganancia por pista.
+  - Estudio visual de portada integrado con **6 plantillas locales** (`obsidian_gold`, `cathedral_light`, `midnight_vinyl`, `amber_tape`, `emerald_acoustic`, `minimal_ivory`) y carga validada de imagen propia con recorte cuadrado hasta `3000×3000 px` e indicación honesta de resolución nativa vs. reescalada (`Pillow`).
+  - Análisis comparativo de sonoridad de álbum (LUFS/True Peak/LRA por pista y consistencia inter-pistas) y masterización secuencial de álbum completa con el mismo perfil y coherencia sonora.
+  - Reproducción íntegra de álbum usando el único reproductor global existente y exportación ZIP en streaming sobre disco (`MAX_ZIP_EXPORT_BYTES = 180 MB`) con pistas numeradas (`01 - Título.ext`), portada, letras, metadatos JSON, tracklist, créditos, reporte técnico y `playlist.m3u8` relativo.
+- **Fase 3 — Mi Discografía (`studio_store.py`, `studio_router.py`, `assets/studio_v3.js`)**:
+  - Perfiles Artísticos privados por usuario (nombre artístico, biografía, géneros, influencias, avatar y estilos visuales).
+  - Publicación interna dentro de Rodrix Music Studio con **snapshots inmutables de edición** (`original`, `remastered`, `acoustic`, `anniversary`, `instrumental`, `special`) y linaje de ediciones (`edition_number`, `parent_edition_id`) que preservan el historial aunque el borrador cambie luego.
+  - Catálogo en vista cuadrícula o lista con búsqueda, filtros y ordenamiento; estadísticas reales calculadas exclusivamente sobre datos verificables del usuario (sin reproducciones ni seguidores ficticios); vista detallada de lanzamiento; archivo/desarchivo y despublicación segura sin eliminar canciones de la biblioteca.
+- **Fase 4 — Consolidación RODRIX MUSIC STUDIO, Infraestructura y Calidad (`app.py`, `index.html`, `login.html`, `studio_store.py`, `tests/`)**:
+  - Identidad consolidada **RODRIX MUSIC STUDIO** (*Create · Produce · Master · Listen*), nuevo **Dashboard Music Studio** como pantalla inicial, navegación izquierda en 5 grupos (`INICIO`, `CREACIÓN`, `PRODUCCIÓN`, `MI MÚSICA`, `CUENTA`) preservando *Voz en Off / Predicación* y manteniendo retirados *Ajustes* y *Melodías MIDI & Himnario*.
+  - Flujo productivo conectado entre módulos (*Prompt Studio → Crear → Biblioteca / Rodrix Hi-Fi → Album Studio → Mi Discografía*), selector de calidad preferida en Biblioteca (`#mxQualitySelect`) y carga/descarga resumible en chunks para Google Drive (2 MB subida / 64 KB bajada).
+  - Persistencia aditiva **SQLite Schema v3** (10 tablas nuevas + sincronización cloud anti-sobrescritura `rodrix_studio_v3.json` en Google Drive + recuperación de trabajos interrumpidos al reiniciar) preservando intacto **Music Experience Schema v2** y el 100 % de los datos históricos.
+  - Corregida la última prueba heredada desactualizada (`test_dual_mode_switcher_present_in_markup` en `tests/test_phase2_studio_pro.py`) para verificar `#drawerModeToggle` / `toggleStudioMode()`, logrando **100 % de pruebas Python aprobadas** junto con la nueva suite integral `tests/test_rodrix_music_studio_v300.py`.
+  - Versión Web actualizada a **3.0.0** (`/api/version`, `/api/health`, `/manifest.webmanifest`, modal *Mi Perfil* y `login.html`); APK Android mantenida sin cambios en **2.1.0** (`versionCode 3`, SHA-256 intacto).
 
 ## [2.2.1] - 2026-12-03
 

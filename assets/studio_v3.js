@@ -1,0 +1,2091 @@
+/* ==========================================================================
+   RODRIX MUSIC STUDIO 3.0.0 — FRONTEND MODULAR CONTROLLER
+   Create · Produce · Master · Listen
+   Módulos:
+     - window.RodrixStudioDashboard (Music Studio Home)
+     - window.RodrixHiFi            (Rodrix Hi-Fi Analyzer, Mastering & Provenance)
+     - window.RodrixAlbumStudio     (Rodrix Album Studio, Cover Art, Album Master & ZIP)
+     - window.RodrixDiscography     (Mi Discografía, Artist Profiles & Editions)
+     - window.RodrixAudioQualityPrefs (Music Experience Quality Selector)
+   ========================================================================== */
+(function () {
+  'use strict';
+
+  const byId = (id) => document.getElementById(id);
+  const escHtml = (s) =>
+    String(s === null || s === undefined ? '' : s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+
+  const fmtDur = (sec) => {
+    const n = Math.max(0, Math.round(Number(sec || 0)));
+    const m = Math.floor(n / 60);
+    const s = n % 60;
+    return `${m}:${String(s).padStart(2, '0')}`;
+  };
+
+  const fmtBytes = (b) => {
+    const n = Number(b || 0);
+    if (!n) return '0 B';
+    if (n < 1024) return `${n} B`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+    if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+    return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  };
+
+  const toast = (msg, type = 'info') => {
+    if (typeof window.showToast === 'function') window.showToast(msg, type);
+  };
+
+  async function apiJson(url, opts = {}) {
+    const res = await fetch(url, { cache: 'no-store', ...opts });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.detail || data.message || `Error HTTP ${res.status}`);
+    }
+    return data;
+  }
+
+  function isAndroidNative() {
+    return Boolean(window.AndroidMediaBridge && typeof window.AndroidMediaBridge.isAvailable === 'function' && window.AndroidMediaBridge.isAvailable());
+  }
+
+  // Reproducción siempre mediante el único Reproductor Global (sin reproductores simultáneos)
+  function playSingleViaGlobal(trackObj, listContext) {
+    if (typeof window.playTrack === 'function') {
+      window.playTrack(trackObj, Array.isArray(listContext) ? listContext : undefined);
+      return;
+    }
+    toast('Reproductor global no inicializado.', 'warn');
+  }
+
+  function playTrackListViaGlobal(tracks, startIdx = 0, label = 'Álbum') {
+    if (!Array.isArray(tracks) || !tracks.length) {
+      toast('No hay canciones disponibles para reproducir.', 'info');
+      return;
+    }
+    const normalized = tracks.map((t) => ({
+      id: t.track_id || t.id,
+      title: t.title || 'Pista',
+      audio_url: t.audio_url || `/api/audio_file/${t.track_id || t.id}`,
+      image_url: t.image_url || '',
+      duration: t.duration_sec || t.duration || 0,
+      lyrics: t.lyrics || '',
+    }));
+    const idx = Math.max(0, Math.min(startIdx, normalized.length - 1));
+    if (window.RodrixMusicExperience && typeof window.RodrixMusicExperience.setPlaybackQueue === 'function') {
+      try {
+        window.RodrixMusicExperience.setPlaybackQueue(normalized, idx);
+      } catch (_) {}
+    }
+    playSingleViaGlobal(normalized[idx], normalized);
+    toast(`Reproduciendo ${label} (${normalized.length} pistas en orden).`, 'ok');
+  }
+
+  // ========================================================================
+  // 0. PREFERENCIA DE CALIDAD DE AUDIO PARA MUSIC EXPERIENCE
+  // ========================================================================
+  window.RodrixAudioQualityPrefs = (function () {
+    const KEY = 'rodrix_audio_quality_pref';
+    const LABELS = {
+      auto: 'Automática',
+      streaming: 'Streaming optimizado',
+      original: 'Original',
+      best_hifi: 'Alta calidad disponible',
+    };
+    let current = 'auto';
+    try {
+      const saved = localStorage.getItem(KEY);
+      if (saved && LABELS[saved]) current = saved;
+    } catch (_) {}
+
+    function setQuality(mode) {
+      if (!LABELS[mode]) return;
+      current = mode;
+      try { localStorage.setItem(KEY, mode); } catch (_) {}
+      document.querySelectorAll('.mx-quality-select').forEach((sel) => { sel.value = mode; });
+      const note = isAndroidNative() && mode === 'best_hifi'
+        ? ' (Android Media3 priorizará el formato más alto soportado por el dispositivo)'
+        : '';
+      toast(`Calidad de reproducción: ${LABELS[mode]}${note}`, 'info');
+    }
+
+    function getQuality() { return current; }
+
+    return { setQuality, getQuality, LABELS };
+  })();
+
+  // ========================================================================
+  // 1. DASHBOARD PRINCIPAL — RODRIX MUSIC STUDIO
+  // ========================================================================
+  window.RodrixStudioDashboard = (function () {
+    let lastData = null;
+    let loading = false;
+
+    async function load(force = false) {
+      if (loading && !force) return;
+      const root = byId('studioDashboardBody');
+      if (!root) return;
+      loading = true;
+      try {
+        const data = await apiJson('/api/studio/dashboard');
+        lastData = data;
+        render(data);
+      } catch (err) {
+        root.innerHTML = `<div class="st-card"><p style="color:#FCA5A5">No se pudo cargar el panel principal: ${escHtml(err.message)}</p></div>`;
+      } finally {
+        loading = false;
+      }
+    }
+
+    function render(data) {
+      const root = byId('studioDashboardBody');
+      if (!root) return;
+      const st = data.stats || {};
+      const recentTracks = data.latest_tracks || [];
+      const recentAlbums = data.latest_albums || [];
+      const recentProds = data.latest_productions || [];
+      const activeJobs = data.active_jobs || [];
+      const continueAlbum = recentAlbums[0] || null;
+
+      root.innerHTML = `
+        <div class="st-hero-banner">
+          <div>
+            <h2 class="st-hero-title"><i class="ph ph-sparkle" style="color:#818CF8"></i> RODRIX MUSIC STUDIO</h2>
+            <p class="st-hero-sub"><strong>Create · Produce · Master · Listen</strong> — Centro de operaciones unificado de producción musical profesional.</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <span class="st-pill indigo"><i class="ph ph-stack"></i> v${escHtml(data.version || '3.0.0')}</span>
+            <span class="st-pill emerald"><i class="ph ph-cloud-check"></i> Google Drive 5TB</span>
+            <button type="button" class="btn-sec" onclick="window.RodrixStudioDashboard.load(true)" style="font-size:12px;padding:7px 12px">
+              <i class="ph ph-arrows-clockwise"></i> Actualizar
+            </button>
+          </div>
+        </div>
+
+        <div class="st-grid-kpi">
+          <div class="st-kpi-card">
+            <span class="st-kpi-label"><i class="ph ph-music-notes" style="color:#818CF8"></i> Canciones totales</span>
+            <span class="st-kpi-val">${st.total_tracks ?? 0}</span>
+            <span class="st-kpi-sub">${st.favorites_count ?? 0} en Favoritos</span>
+          </div>
+          <div class="st-kpi-card">
+            <span class="st-kpi-label"><i class="ph ph-disc" style="color:#38BDF8"></i> Álbumes en producción</span>
+            <span class="st-kpi-val">${st.albums_in_production ?? 0}</span>
+            <span class="st-kpi-sub">${st.total_albums ?? 0} proyectos totales</span>
+          </div>
+          <div class="st-kpi-card">
+            <span class="st-kpi-label"><i class="ph ph-vinyl-record" style="color:#A78BFA"></i> Producciones publicadas</span>
+            <span class="st-kpi-val">${st.published_productions ?? 0}</span>
+            <span class="st-kpi-sub">${st.total_editions ?? 0} ediciones en Mi Discografía</span>
+          </div>
+          <div class="st-kpi-card">
+            <span class="st-kpi-label"><i class="ph ph-waveform" style="color:#34D399"></i> Archivos Hi-Fi</span>
+            <span class="st-kpi-val">${st.hifi_assets ?? 0}</span>
+            <span class="st-kpi-sub">${st.total_audio_assets ?? 0} activos registrados</span>
+          </div>
+          <div class="st-kpi-card">
+            <span class="st-kpi-label"><i class="ph ph-faders" style="color:#F59E0B"></i> Masters disponibles</span>
+            <span class="st-kpi-val">${st.masters_available ?? 0}</span>
+            <span class="st-kpi-sub">${fmtBytes(st.storage_bytes_tracked)} gestionados</span>
+          </div>
+          <div class="st-kpi-card">
+            <span class="st-kpi-label"><i class="ph ph-cpu" style="color:#F472B6"></i> Trabajos activos</span>
+            <span class="st-kpi-val">${st.active_jobs_count ?? 0}</span>
+            <span class="st-kpi-sub">Procesamiento controlado</span>
+          </div>
+        </div>
+
+        <div class="st-quick-actions">
+          <button type="button" class="st-quick-btn" onclick="showView('crear')"><i class="ph ph-plus-circle"></i><span>Crear canción</span></button>
+          <button type="button" class="st-quick-btn" onclick="showView('prompt');window.RodrixPromptStudio?.setTab('lyrics')"><i class="ph ph-feather"></i><span>Componer letra</span></button>
+          <button type="button" class="st-quick-btn" onclick="showView('prompt');window.RodrixPromptStudio?.setTab('style')"><i class="ph ph-sliders"></i><span>Generar estilo</span></button>
+          <button type="button" class="st-quick-btn" onclick="window.RodrixStudioNav.openVirtualStudio()"><i class="ph ph-guitar"></i><span>Abrir Estudio Virtual</span></button>
+          <button type="button" class="st-quick-btn" onclick="showView('hifi')"><i class="ph ph-waveform"></i><span>Analizar audio (Hi-Fi)</span></button>
+          <button type="button" class="st-quick-btn" onclick="showView('albums');window.RodrixAlbumStudio?.openCreateModal()"><i class="ph ph-disc"></i><span>Crear álbum</span></button>
+          <button type="button" class="st-quick-btn" onclick="showView('discography')"><i class="ph ph-vinyl-record"></i><span>Abrir Mi Discografía</span></button>
+          ${continueAlbum ? `<button type="button" class="st-quick-btn" onclick="showView('albums');window.RodrixAlbumStudio?.selectAlbum('${escHtml(continueAlbum.album_id)}')"><i class="ph ph-arrow-right"></i><span>Continuar: ${escHtml(continueAlbum.title.slice(0, 22))}</span></button>` : `<button type="button" class="st-quick-btn" onclick="showView('libreria')"><i class="ph ph-books"></i><span>Abrir Biblioteca</span></button>`}
+        </div>
+
+        ${activeJobs.length ? `
+        <div class="st-card" style="margin-bottom:14px;border-color:rgba(245,158,11,0.35)">
+          <div class="st-card-head"><h3><i class="ph ph-spinner spinning" style="color:#F59E0B"></i> Trabajos en curso (${activeJobs.length})</h3></div>
+          ${activeJobs.map((j) => `<div class="st-list-row"><span>${escHtml(j.scope || j.format_mode || 'Trabajo')} — ${escHtml(j.current_track_title || j.job_id || j.export_id)}</span><span class="st-pill amber">${j.progress_pct || 0}%</span></div>`).join('')}
+        </div>` : ''}
+
+        <div class="st-section-grid">
+          <div class="st-card">
+            <div class="st-card-head">
+              <h3><i class="ph ph-music-notes" style="color:#818CF8"></i> Últimas canciones</h3>
+              <button type="button" class="btn-sec" style="font-size:11px;padding:4px 10px" onclick="showView('libreria')">Ver todas</button>
+            </div>
+            ${recentTracks.length ? recentTracks.map((t) => `
+              <div class="st-list-row">
+                <div class="st-row-left">
+                  <div class="st-thumb">${t.image_url ? `<img src="${escHtml(t.image_url)}" alt="">` : '<i class="ph ph-music-note"></i>'}</div>
+                  <div style="min-width:0">
+                    <div class="st-row-title">${escHtml(t.title)}</div>
+                    <div class="st-row-meta">${fmtDur(t.duration)}</div>
+                  </div>
+                </div>
+                <div style="display:flex;gap:5px">
+                  <button type="button" class="btn-sec" style="padding:5px 8px;font-size:11px" title="Reproducir" onclick="window.RodrixStudioNav.playTrackById('${escHtml(t.id)}')"><i class="ph ph-play"></i></button>
+                  <button type="button" class="btn-sec" style="padding:5px 8px;font-size:11px" title="Abrir en Rodrix Hi-Fi" onclick="window.RodrixStudioNav.openInHiFi('${escHtml(t.id)}')"><i class="ph ph-waveform"></i> Hi-Fi</button>
+                </div>
+              </div>`).join('') : '<p style="font-size:12px;color:#94A3B8">Todavía no hay canciones en tu biblioteca. Usá <strong>Crear canción</strong> para comenzar.</p>'}
+          </div>
+
+          <div class="st-card">
+            <div class="st-card-head">
+              <h3><i class="ph ph-disc" style="color:#38BDF8"></i> Últimos álbumes</h3>
+              <button type="button" class="btn-sec" style="font-size:11px;padding:4px 10px" onclick="showView('albums')">Album Studio</button>
+            </div>
+            ${recentAlbums.length ? recentAlbums.map((a) => `
+              <div class="st-list-row">
+                <div class="st-row-left">
+                  <div class="st-thumb">${a.cover_url ? `<img src="${escHtml(a.cover_url)}" alt="">` : '<i class="ph ph-disc"></i>'}</div>
+                  <div style="min-width:0">
+                    <div class="st-row-title">${escHtml(a.title)}</div>
+                    <div class="st-row-meta">${escHtml(a.primary_artist || 'Sin artista')} • ${a.track_count} pistas • ${escHtml(a.status)}</div>
+                  </div>
+                </div>
+                <button type="button" class="btn-sec" style="padding:5px 9px;font-size:11px" onclick="showView('albums');window.RodrixAlbumStudio?.selectAlbum('${escHtml(a.album_id)}')">Abrir</button>
+              </div>`).join('') : '<p style="font-size:12px;color:#94A3B8">Aún no creaste proyectos de álbum. Creá uno en <strong>Album Studio</strong>.</p>'}
+          </div>
+
+          <div class="st-card">
+            <div class="st-card-head">
+              <h3><i class="ph ph-vinyl-record" style="color:#A78BFA"></i> Últimas producciones</h3>
+              <button type="button" class="btn-sec" style="font-size:11px;padding:4px 10px" onclick="showView('discography')">Mi Discografía</button>
+            </div>
+            ${recentProds.length ? recentProds.map((e) => `
+              <div class="st-list-row">
+                <div class="st-row-left">
+                  <div class="st-thumb">${e.cover_url ? `<img src="${escHtml(e.cover_url)}" alt="">` : '<i class="ph ph-vinyl-record"></i>'}</div>
+                  <div style="min-width:0">
+                    <div class="st-row-title">${escHtml(e.title)}</div>
+                    <div class="st-row-meta">${escHtml(e.edition_label)} • ${e.track_count} pistas • ${e.year || ''}</div>
+                  </div>
+                </div>
+                <button type="button" class="btn-sec" style="padding:5px 9px;font-size:11px" onclick="showView('discography');window.RodrixDiscography?.openDetail('${escHtml(e.edition_id)}')">Ver</button>
+              </div>`).join('') : '<p style="font-size:12px;color:#94A3B8">Publicá un álbum terminado desde <strong>Album Studio</strong> para verlo en tu discografía.</p>'}
+          </div>
+        </div>
+      `;
+    }
+
+    return { load, getLastData: () => lastData };
+  })();
+
+  // ========================================================================
+  // 2. RODRIX HI-FI — ANALIZADOR, PROCEDENCIA, MASTERIZACIÓN Y EXPORTACIÓN
+  // ========================================================================
+  window.RodrixHiFi = (function () {
+    let tracks = [];
+    let selectedTrackId = '';
+    let selectedAssetId = '';
+    let detail = null;
+    let abMode = 'original';
+    let abCompensated = true;
+    let activeJobPoll = null;
+    let filterText = '';
+
+    async function load(preferredTrackId = '') {
+      try {
+        const lib = await apiJson('/api/library');
+        tracks = Array.isArray(lib) ? lib : (lib.tracks || []);
+      } catch (_) {
+        tracks = Array.isArray(window.libraryCache) ? window.libraryCache : [];
+      }
+      if (preferredTrackId) selectedTrackId = preferredTrackId;
+      else if (!selectedTrackId && tracks.length) selectedTrackId = String(tracks[0].id);
+      renderTrackSidebar();
+      if (selectedTrackId) {
+        await inspectTrack(selectedTrackId);
+      } else {
+        const panel = byId('hifiDetailPanel');
+        if (panel) panel.innerHTML = '<div class="st-card"><p style="color:#94A3B8">Seleccioná una canción de tu biblioteca para inspeccionar su calidad, procedencia, análisis espectral y masterización.</p></div>';
+      }
+    }
+
+    function setFilter(val) {
+      filterText = String(val || '').trim().toLowerCase();
+      renderTrackSidebar();
+    }
+
+    function renderTrackSidebar() {
+      const list = byId('hifiTrackList');
+      if (!list) return;
+      const filtered = tracks.filter((t) => !filterText || String(t.title || '').toLowerCase().includes(filterText));
+      if (!filtered.length) {
+        list.innerHTML = '<p style="font-size:12px;color:#94A3B8;padding:8px">No se encontraron canciones.</p>';
+        return;
+      }
+      list.innerHTML = filtered.map((t) => `
+        <button type="button" class="hifi-track-item ${String(t.id) === String(selectedTrackId) ? 'active' : ''}" onclick="window.RodrixHiFi.inspectTrack('${escHtml(t.id)}')">
+          <div class="st-thumb" style="width:36px;height:36px">${t.image_url ? `<img src="${escHtml(t.image_url)}" alt="">` : '<i class="ph ph-music-note"></i>'}</div>
+          <div style="min-width:0;flex:1">
+            <div class="st-row-title">${escHtml(t.title || 'Sin título')}</div>
+            <div class="st-row-meta">${fmtDur(t.duration)}</div>
+          </div>
+        </button>`).join('');
+    }
+
+    async function inspectTrack(trackId) {
+      selectedTrackId = String(trackId);
+      renderTrackSidebar();
+      const panel = byId('hifiDetailPanel');
+      if (panel) panel.innerHTML = '<div class="st-card"><i class="ph ph-spinner spinning"></i> Cargando inspección Hi-Fi...</div>';
+      try {
+        detail = await apiJson(`/api/hifi/tracks/${encodeURIComponent(selectedTrackId)}`);
+        const assets = detail.assets || [];
+        if (!assets.some((a) => a.asset_id === selectedAssetId)) {
+          selectedAssetId = detail.original_asset_id || (assets[0] ? assets[0].asset_id : '');
+        }
+        renderDetail();
+      } catch (err) {
+        if (panel) panel.innerHTML = `<div class="st-card"><p style="color:#FCA5A5">Error: ${escHtml(err.message)}</p></div>`;
+      }
+    }
+
+    function selectAsset(assetId) {
+      selectedAssetId = assetId;
+      renderDetail();
+    }
+
+    function getActiveAsset() {
+      if (!detail || !detail.assets) return null;
+      return detail.assets.find((a) => a.asset_id === selectedAssetId) || detail.assets[0] || null;
+    }
+
+    function provenancePillClass(cat) {
+      if (cat === 'verified_lossless_original' || cat === 'professional_master') return 'emerald';
+      if (cat === 'provider_wav' || cat === 'user_audio') return 'indigo';
+      if (cat === 'converted_wav' || cat === 'converted_flac') return 'amber';
+      return '';
+    }
+
+    function renderDetail() {
+      const panel = byId('hifiDetailPanel');
+      if (!panel || !detail) return;
+      const tr = detail.track;
+      const assets = detail.assets || [];
+      const cur = getActiveAsset();
+      const an = cur ? cur.analysis : null;
+      const wavSt = detail.provider_wav_status || {};
+      const profiles = detail.mastering_profiles || [];
+      const ab = detail.ab_loudness_compensation || {};
+      const hasMaster = Boolean(detail.latest_master_asset_id);
+      const origAsset = assets.find((a) => a.asset_id === detail.original_asset_id) || cur;
+      const masterAsset = assets.find((a) => a.asset_id === detail.latest_master_asset_id) || null;
+
+      const balPct = an && typeof an.stereo_balance_db === 'number'
+        ? Math.max(5, Math.min(95, 50 + an.stereo_balance_db * 8))
+        : 50;
+
+      panel.innerHTML = `
+        <div class="st-card" style="margin-bottom:14px">
+          <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;justify-content:space-between">
+            <div style="display:flex;gap:12px;align-items:center;min-width:0;flex:1">
+              <div class="st-thumb" style="width:68px;height:68px;border-radius:12px">${tr.image_url ? `<img src="${escHtml(tr.image_url)}" alt="">` : '<i class="ph ph-waveform" style="font-size:28px"></i>'}</div>
+              <div style="min-width:0">
+                <h3 style="margin:0;font-size:17px;color:#F8FAFC">${escHtml(tr.title)}</h3>
+                <div style="font-size:12px;color:#94A3B8;margin-top:2px">${escHtml(tr.artist)} • ${fmtDur(tr.duration)}</div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:7px">
+                  ${cur ? `<span class="st-pill ${provenancePillClass(cur.provenance_category)}"><i class="ph ph-seal-check"></i> ${escHtml(cur.provenance_label)}</span>` : ''}
+                  <span class="st-pill">${an ? 'Análisis completo' : 'Pendiente de análisis'}</span>
+                  <span class="st-pill ${tr.gdrive_backed ? 'emerald' : 'amber'}"><i class="ph ph-cloud"></i> ${tr.gdrive_backed ? 'Respaldado en Drive' : 'Solo local'}</span>
+                </div>
+              </div>
+            </div>
+            <div style="display:flex;gap:7px;flex-wrap:wrap">
+              <button type="button" class="btn-main" id="hifiAnalyzeBtn" style="padding:9px 14px;font-size:12.5px" onclick="window.RodrixHiFi.analyzeCurrent(false)">
+                <i class="ph ph-chart-line-up"></i> Analizar audio
+              </button>
+              <button type="button" class="btn-sec" style="padding:9px 12px;font-size:12px" onclick="window.RodrixHiFi.playAsset('${escHtml(origAsset ? origAsset.asset_id : '')}', 'Original')">
+                <i class="ph ph-play"></i> Reproducir original
+              </button>
+              ${hasMaster ? `<button type="button" class="btn-sec" style="padding:9px 12px;font-size:12px;border-color:rgba(52,211,153,0.45);color:#6EE7B7" onclick="window.RodrixHiFi.playAsset('${escHtml(masterAsset.asset_id)}', 'Master')">
+                <i class="ph ph-sparkle"></i> Reproducir Hi-Fi/Master
+              </button>` : ''}
+              <button type="button" class="btn-sec" style="padding:9px 12px;font-size:12px" onclick="window.RodrixHiFi.quickAddToAlbum('${escHtml(tr.id)}')">
+                <i class="ph ph-disc"></i> Agregar a Album Studio
+              </button>
+            </div>
+          </div>
+
+          ${hasMaster ? `
+          <div style="margin-top:12px;padding:10px 12px;border-radius:10px;background:rgba(16,185,129,0.08);border:1px solid rgba(52,211,153,0.28);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px">
+            <div style="font-size:12px;color:#D1FAE5">
+              <strong>Comparación A/B de estudio:</strong>
+              ${ab.available ? `Original ${ab.original_lufs} LUFS vs Master ${ab.master_lufs} LUFS (Δ ${ab.delta_lufs > 0 ? '+' : ''}${ab.delta_lufs} dB).` : 'Escuchá ambas versiones en el reproductor global.'}
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <label style="font-size:11.5px;color:#A7F3D0;display:inline-flex;align-items:center;gap:5px;cursor:pointer">
+                <input type="checkbox" id="hifiAbCompChk" ${abCompensated ? 'checked' : ''} onchange="window.RodrixHiFi.toggleAbComp(this.checked)"> Compensar volumen (LUFS-matched)
+              </label>
+              <button type="button" class="btn-sec" style="padding:5px 11px;font-size:11.5px" onclick="window.RodrixHiFi.switchAB('original')">A: Original</button>
+              <button type="button" class="btn-sec" style="padding:5px 11px;font-size:11.5px" onclick="window.RodrixHiFi.switchAB('master')">B: Master</button>
+            </div>
+          </div>` : ''}
+        </div>
+
+        <!-- Versiones disponibles + Subir Audio Original de Usuario + WAV UdioAPI -->
+        <div class="st-card" style="margin-bottom:14px">
+          <div class="st-card-head">
+            <h3><i class="ph ph-layers" style="color:#818CF8"></i> Versiones de audio registradas (${assets.length})</h3>
+            <label class="btn-sec" style="font-size:11.5px;padding:6px 11px;cursor:pointer;display:inline-flex;align-items:center;gap:6px">
+              <i class="ph ph-upload-simple"></i> Importar audio de usuario
+              <input type="file" accept=".wav,.flac,.mp3,.m4a,.aac,.ogg" style="display:none" onchange="window.RodrixHiFi.uploadUserAudio(this.files[0])">
+            </label>
+          </div>
+          ${assets.map((a) => `
+            <div class="st-list-row" style="${a.asset_id === selectedAssetId ? 'border-color:rgba(129,140,248,0.6);background:rgba(99,102,241,0.12)' : ''}">
+              <div class="st-row-left" onclick="window.RodrixHiFi.selectAsset('${escHtml(a.asset_id)}')" style="cursor:pointer">
+                <span class="st-pill ${provenancePillClass(a.provenance_category)}">${escHtml(a.format.toUpperCase())}</span>
+                <div style="min-width:0">
+                  <div class="st-row-title">${escHtml(a.label || a.role)} ${a.is_immutable ? '<span class="st-pill" style="font-size:9px;margin-left:4px">Original inmutable</span>' : ''}</div>
+                  <div class="st-row-meta">${escHtml(a.provenance_label)} • ${a.sample_rate ? a.sample_rate + ' Hz' : 'SR pendiente'}${a.bit_depth ? ' • ' + a.bit_depth + '-bit' : ''} • ${a.bitrate ? Math.round(a.bitrate / 1000) + ' kbps' : ''} • ${fmtBytes(a.size_bytes)} • SHA256: ${escHtml((a.sha256 || '').slice(0, 12) || 'N/D')}</div>
+                </div>
+              </div>
+              <div style="display:flex;gap:5px;flex-wrap:wrap">
+                <button type="button" class="btn-sec" style="padding:5px 9px;font-size:11px" onclick="window.RodrixHiFi.playAsset('${escHtml(a.asset_id)}', '${escHtml(a.label || a.role)}')"><i class="ph ph-play"></i></button>
+                <button type="button" class="btn-sec" style="padding:5px 9px;font-size:11px" onclick="window.RodrixHiFi.selectAsset('${escHtml(a.asset_id)}')">Inspeccionar</button>
+              </div>
+            </div>`).join('')}
+
+          <!-- Bloque transparente de WAV oficial de UdioAPI -->
+          <div style="margin-top:12px;padding:11px 13px;border-radius:10px;background:rgba(15,23,42,0.7);border:1px solid rgba(148,163,184,0.2)">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+              <div style="font-size:12px;color:#CBD5E1">
+                <strong><i class="ph ph-cloud-arrow-down" style="color:#38BDF8"></i> WAV del proveedor UdioAPI (<code>POST /api/v2/wav/generate</code>)</strong>
+                <div style="font-size:11px;color:#94A3B8;margin-top:3px">${escHtml(wavSt.credit_policy_note || '')}</div>
+                ${!wavSt.eligible && (wavSt.blocking_reasons || []).length ? `<div style="font-size:11px;color:#FCD34D;margin-top:4px"><i class="ph ph-info"></i> ${escHtml(wavSt.blocking_reasons.join(' '))}</div>` : ''}
+              </div>
+              <button type="button" class="btn-sec" ${wavSt.eligible ? '' : 'disabled style="opacity:0.45;cursor:not-allowed"'} onclick="window.RodrixHiFi.requestProviderWav()">
+                <i class="ph ph-download-simple"></i> ${wavSt.already_obtained ? 'WAV del proveedor obtenido' : 'Obtener WAV del proveedor (consume créditos)'}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Analizador Técnico Profesional + Visualizaciones Reales -->
+        <div class="st-card" style="margin-bottom:14px">
+          <div class="st-card-head">
+            <h3><i class="ph ph-activity" style="color:#34D399"></i> Analizador Profesional de Audio</h3>
+            <button type="button" class="btn-sec" style="font-size:11.5px;padding:5px 10px" onclick="window.RodrixHiFi.analyzeCurrent(true)"><i class="ph ph-arrows-clockwise"></i> Re-analizar</button>
+          </div>
+          ${an ? `
+            <div class="hifi-meters-grid">
+              <div class="hifi-metric-box"><div class="lbl">Formato / Códec</div><div class="val">${escHtml((an.format || '').toUpperCase())} / ${escHtml(an.codec || 'N/D')}</div><div class="src">FFprobe</div></div>
+              <div class="hifi-metric-box"><div class="lbl">Muestreo / Bits</div><div class="val">${an.sample_rate || 0} Hz${an.bit_depth ? ' / ' + an.bit_depth + '-bit' : ''}</div><div class="src">${an.bit_depth ? 'FFprobe' : 'N/A (con pérdida)'}</div></div>
+              <div class="hifi-metric-box"><div class="lbl">Bitrate / Canales</div><div class="val">${an.bitrate ? Math.round(an.bitrate / 1000) + ' kbps' : 'N/D'} • ${an.channels}ch</div><div class="src">FFprobe • ${fmtBytes(an.size_bytes)}</div></div>
+              <div class="hifi-metric-box"><div class="lbl">Loudness Integrado</div><div class="val">${an.integrated_lufs !== null ? an.integrated_lufs + ' LUFS' : 'N/D'}</div><div class="src">FFmpeg EBU R128</div></div>
+              <div class="hifi-metric-box"><div class="lbl">Loudness Range</div><div class="val">${an.lra !== null ? an.lra + ' LU' : 'N/D'}</div><div class="src">EBU R128 LRA</div></div>
+              <div class="hifi-metric-box"><div class="lbl">True Peak</div><div class="val" style="${(an.true_peak_dbtp ?? -2) >= -0.1 ? 'color:#FDA4AF' : 'color:#6EE7B7'}">${an.true_peak_dbtp !== null ? an.true_peak_dbtp + ' dBTP' : 'N/D'}</div><div class="src">FFmpeg True Peak</div></div>
+              <div class="hifi-metric-box"><div class="lbl">RMS / Pico Máx.</div><div class="val">${an.rms_db !== null ? an.rms_db + ' dB' : 'N/D'}</div><div class="src">Pico: ${an.max_peak_db !== null ? an.max_peak_db + ' dBFS' : 'N/D'}</div></div>
+              <div class="hifi-metric-box"><div class="lbl">Rango Dinámico</div><div class="val">${an.dynamic_range_db !== null ? an.dynamic_range_db + ' dB' : 'N/D'}</div><div class="src">PLR (TP - LUFS)</div></div>
+              <div class="hifi-metric-box"><div class="lbl">Clipping</div><div class="val" style="${an.clipping_events > 0 ? 'color:#FDA4AF' : 'color:#6EE7B7'}">${an.clipping_events > 0 ? an.clipping_events + ' eventos' : 'Limpio (0)'}</div><div class="src">astats / True Peak</div></div>
+            </div>
+
+            <div style="margin:10px 0 12px">
+              <div style="display:flex;justify-content:space-between;font-size:11px;color:#94A3B8;margin-bottom:4px">
+                <span>Balance Estéreo (L)</span>
+                <span><strong>${an.stereo_balance_db !== null ? (an.stereo_balance_db > 0 ? '+' : '') + an.stereo_balance_db + ' dB' : 'Mono / N/D'}</strong>${an.stereo_correlation !== null ? ' • Correlación fase: ' + an.stereo_correlation : ''}</span>
+                <span>(R)</span>
+              </div>
+              <div class="hifi-balance-bar"><div class="hifi-balance-center"></div><div class="hifi-balance-marker" style="left:${balPct}%"></div></div>
+            </div>
+
+            <div class="hifi-canvas-wrap">
+              <div style="font-size:11px;color:#94A3B8;margin-bottom:5px;font-weight:700">Waveform real (120 ventanas PCM)</div>
+              <canvas id="hifiWaveformCanvas" width="840" height="105"></canvas>
+            </div>
+            <div class="hifi-canvas-wrap">
+              <div style="font-size:11px;color:#94A3B8;margin-bottom:5px;font-weight:700">Espectro de frecuencias real (32 bandas logarítmicas 20 Hz – 20 kHz, FFT)</div>
+              <canvas id="hifiSpectrumCanvas" width="840" height="115"></canvas>
+            </div>
+            ${an.spectrogram_url ? `
+            <div class="hifi-canvas-wrap">
+              <div style="font-size:11px;color:#94A3B8;margin-bottom:6px;font-weight:700">Espectrograma real (FFmpeg showspectrumpic, escala logarítmica)</div>
+              <img class="hifi-spectrogram-img" src="${escHtml(an.spectrogram_url)}?t=${Date.now()}" alt="Espectrograma real">
+            </div>` : ''}
+            <div style="font-size:10.5px;color:#64748B;margin-top:6px">Metodología: ${escHtml(an.dynamic_range_method)}. Procedencia clasificada sin sobreestimación por extensión ni tamaño.</div>
+          ` : '<p style="font-size:12.5px;color:#94A3B8">Pulsá <strong>Analizar audio</strong> para ejecutar la medición real con FFprobe, EBU R128, astats, FFT y espectrograma.</p>'}
+        </div>
+
+        <!-- Consola de Masterización Profesional Hi-Fi (13 perfiles + controles) -->
+        <div class="st-card" style="margin-bottom:14px">
+          <div class="st-card-head">
+            <h3><i class="ph ph-faders" style="color:#F59E0B"></i> Masterización Profesional Hi-Fi (Versión Independiente)</h3>
+            <span class="st-pill">El original permanece inmutable</span>
+          </div>
+          <div class="alb-form-grid" style="margin-bottom:10px">
+            <div class="field">
+              <label class="label" for="hifiMasterProfile">Perfil de masterización</label>
+              <select id="hifiMasterProfile" onchange="window.RodrixHiFi.applyProfilePreset(this.value)">
+                ${profiles.map((p) => `<option value="${escHtml(p.id)}" ${p.id === 'master_natural' ? 'selected' : ''}>${escHtml(p.name)}${p.is_builtin ? '' : ' (Personalizado)'}</option>`).join('')}
+              </select>
+            </div>
+            <div class="field">
+              <label class="label" for="hifiMasterFormat">Formato de salida</label>
+              <select id="hifiMasterFormat">
+                <option value="wav" selected>Master WAV PCM</option>
+                <option value="flac">Master FLAC</option>
+                <option value="mp3">Master MP3 320 kbps</option>
+              </select>
+            </div>
+            <div class="field">
+              <label class="label" for="hifiMasterSR">Frecuencia de muestreo</label>
+              <select id="hifiMasterSR">
+                <option value="">Original (${cur && cur.sample_rate ? cur.sample_rate + ' Hz' : 'automática'})</option>
+                <option value="44100">44.1 kHz (conversión si difiere)</option>
+                <option value="48000">48.0 kHz (conversión si difiere)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label class="label" for="hifiMasterBits">Profundidad de bits (WAV/FLAC)</label>
+              <select id="hifiMasterBits">
+                <option value="16" selected>16-bit (con dithering si baja)</option>
+                <option value="24">24-bit PCM</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="hifi-controls-grid" style="margin-bottom:12px">
+            <div class="hifi-slider-field"><label><span>Loudness Objetivo</span><span id="hmValLufs">-14.0 LUFS</span></label><input type="range" id="hmLufs" min="-20" max="-8" step="0.5" value="-14" oninput="document.getElementById('hmValLufs').textContent=Number(this.value).toFixed(1)+' LUFS'"></div>
+            <div class="hifi-slider-field"><label><span>True Peak Máx.</span><span id="hmValTP">-1.0 dBTP</span></label><input type="range" id="hmTP" min="-3.0" max="-0.3" step="0.1" value="-1.0" oninput="document.getElementById('hmValTP').textContent=Number(this.value).toFixed(1)+' dBTP'"></div>
+            <div class="hifi-slider-field"><label><span>EQ Graves (105 Hz)</span><span id="hmValLow">+0.5 dB</span></label><input type="range" id="hmLow" min="-8" max="8" step="0.5" value="0.5" oninput="document.getElementById('hmValLow').textContent=(this.value>0?'+':'')+Number(this.value).toFixed(1)+' dB'"></div>
+            <div class="hifi-slider-field"><label><span>EQ Medios (1.2 kHz)</span><span id="hmValMid">0.0 dB</span></label><input type="range" id="hmMid" min="-8" max="8" step="0.5" value="0" oninput="document.getElementById('hmValMid').textContent=(this.value>0?'+':'')+Number(this.value).toFixed(1)+' dB'"></div>
+            <div class="hifi-slider-field"><label><span>EQ Agudos (8.5 kHz)</span><span id="hmValHigh">+0.8 dB</span></label><input type="range" id="hmHigh" min="-8" max="8" step="0.5" value="0.8" oninput="document.getElementById('hmValHigh').textContent=(this.value>0?'+':'')+Number(this.value).toFixed(1)+' dB'"></div>
+            <div class="hifi-slider-field"><label><span>Balance Tonal (Tilt)</span><span id="hmValTilt">0.0 dB</span></label><input type="range" id="hmTilt" min="-3" max="3" step="0.2" value="0" oninput="document.getElementById('hmValTilt').textContent=(this.value>0?'+':'')+Number(this.value).toFixed(1)+' dB'"></div>
+            <div class="hifi-slider-field"><label><span>Compresión Ratio</span><span id="hmValComp">1.8:1</span></label><input type="range" id="hmComp" min="1.0" max="5.0" step="0.1" value="1.8" oninput="document.getElementById('hmValComp').textContent=Number(this.value).toFixed(1)+':1'"></div>
+            <div class="hifi-slider-field"><label><span>Imagen Estéreo</span><span id="hmValWidth">1.05x</span></label><input type="range" id="hmWidth" min="0.7" max="1.6" step="0.02" value="1.05" oninput="document.getElementById('hmValWidth').textContent=Number(this.value).toFixed(2)+'x'"></div>
+            <div class="hifi-slider-field"><label><span>Ganancia Entrada</span><span id="hmValGain">0.0 dB</span></label><input type="range" id="hmGain" min="-6" max="6" step="0.5" value="0" oninput="document.getElementById('hmValGain').textContent=(this.value>0?'+':'')+Number(this.value).toFixed(1)+' dB'"></div>
+            <div class="hifi-slider-field"><label><span>Fade In / Fade Out</span><span id="hmValFade">0s / 0s</span></label>
+              <div style="display:flex;gap:6px"><input type="number" id="hmFadeIn" min="0" max="10" step="0.5" value="0" style="padding:4px 6px;font-size:11.5px" oninput="document.getElementById('hmValFade').textContent=this.value+'s / '+document.getElementById('hmFadeOut').value+'s'"><input type="number" id="hmFadeOut" min="0" max="15" step="0.5" value="0" style="padding:4px 6px;font-size:11.5px" oninput="document.getElementById('hmValFade').textContent=document.getElementById('hmFadeIn').value+'s / '+this.value+'s'"></div>
+            </div>
+          </div>
+
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <button type="button" class="btn-main" id="hifiMasterRunBtn" onclick="window.RodrixHiFi.runMastering()" style="padding:9px 16px;font-size:12.5px">
+              <i class="ph ph-magic-wand"></i> Masterizar nueva versión
+            </button>
+            <button type="button" class="btn-sec" onclick="window.RodrixHiFi.saveCustomPreset()" style="padding:9px 12px;font-size:12px">
+              <i class="ph ph-floppy-disk"></i> Guardar preset
+            </button>
+            <span id="hifiMasterStatus" style="font-size:12px;color:#94A3B8"></span>
+          </div>
+        </div>
+
+        <!-- Exportación y Descargas Transparentes -->
+        <div class="st-card">
+          <div class="st-card-head">
+            <h3><i class="ph ph-download-simple" style="color:#38BDF8"></i> Descarga y Exportación de Audio</h3>
+            <span class="st-pill">Frecuencia original predeterminada</span>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            ${origAsset ? `<a class="btn-sec" href="/api/hifi/assets/${escHtml(origAsset.asset_id)}/download?format=original" download><i class="ph ph-file-audio"></i> Descargar Original</a>` : ''}
+            ${cur ? `<a class="btn-sec" href="/api/hifi/assets/${escHtml(cur.asset_id)}/download?format=wav" download><i class="ph ph-waveform"></i> Descargar WAV</a>` : ''}
+            ${cur ? `<a class="btn-sec" href="/api/hifi/assets/${escHtml(cur.asset_id)}/download?format=flac" download><i class="ph ph-disc"></i> Descargar FLAC</a>` : ''}
+            ${cur ? `<a class="btn-sec" href="/api/hifi/assets/${escHtml(cur.asset_id)}/download?format=mp3" download><i class="ph ph-music-note"></i> Descargar MP3</a>` : ''}
+            ${masterAsset ? `<a class="btn-sec" style="border-color:rgba(52,211,153,0.45);color:#6EE7B7" href="/api/hifi/assets/${escHtml(masterAsset.asset_id)}/download?format=original" download><i class="ph ph-sparkle"></i> Descargar Master</a>` : ''}
+          </div>
+          <p style="font-size:11px;color:#64748B;margin:8px 0 0">Cuando el archivo fuente es comprimido (MP3), exportar a WAV o FLAC constituye una conversión técnica y no recupera información acústica previa.</p>
+        </div>
+      `;
+
+      if (an) {
+        drawWaveformCanvas('hifiWaveformCanvas', an.waveform_peaks || []);
+        drawSpectrumCanvas('hifiSpectrumCanvas', an.spectrum_bins || []);
+      }
+    }
+
+    function drawWaveformCanvas(canvasId, peaks) {
+      const c = byId(canvasId);
+      if (!c || !peaks.length) return;
+      const ctx = c.getContext('2d');
+      const w = c.width, h = c.height;
+      ctx.clearRect(0, 0, w, h);
+      const barW = w / peaks.length;
+      ctx.fillStyle = '#818CF8';
+      peaks.forEach((pk, idx) => {
+        const bh = Math.max(2, Math.min(h - 6, pk * (h - 8)));
+        ctx.fillRect(idx * barW + 1, (h - bh) / 2, Math.max(1.5, barW - 2), bh);
+      });
+    }
+
+    function drawSpectrumCanvas(canvasId, bins) {
+      const c = byId(canvasId);
+      if (!c || !bins.length) return;
+      const ctx = c.getContext('2d');
+      const w = c.width, h = c.height;
+      ctx.clearRect(0, 0, w, h);
+      const barW = w / bins.length;
+      bins.forEach((b, idx) => {
+        const norm = Math.max(0.03, Math.min(1, (Number(b.db || -90) + 90) / 90));
+        const bh = norm * (h - 20);
+        const grad = ctx.createLinearGradient(0, h - bh, 0, h);
+        grad.addColorStop(0, '#34D399');
+        grad.addColorStop(1, '#4F46E5');
+        ctx.fillStyle = grad;
+        ctx.fillRect(idx * barW + 2, h - 16 - bh, Math.max(4, barW - 4), bh);
+        if (idx % 4 === 0) {
+          ctx.fillStyle = '#94A3B8';
+          ctx.font = '9px sans-serif';
+          const lbl = b.hz >= 1000 ? `${(b.hz / 1000).toFixed(1)}k` : `${b.hz}`;
+          ctx.fillText(lbl, idx * barW + 2, h - 4);
+        }
+      });
+    }
+
+    function applyProfilePreset(profileId) {
+      const prof = (detail?.mastering_profiles || []).find((p) => p.id === profileId);
+      if (!prof || !prof.params) return;
+      const p = prof.params;
+      const setRange = (id, val, lblId, fmt) => {
+        const el = byId(id);
+        if (el && val !== null && val !== undefined) {
+          el.value = val;
+          if (byId(lblId)) byId(lblId).textContent = fmt(val);
+        }
+      };
+      setRange('hmLufs', p.target_lufs ?? -14, 'hmValLufs', (v) => `${Number(v).toFixed(1)} LUFS`);
+      setRange('hmTP', p.true_peak_db ?? -1.0, 'hmValTP', (v) => `${Number(v).toFixed(1)} dBTP`);
+      setRange('hmLow', p.eq_low_db ?? 0, 'hmValLow', (v) => `${v > 0 ? '+' : ''}${Number(v).toFixed(1)} dB`);
+      setRange('hmMid', p.eq_mid_db ?? 0, 'hmValMid', (v) => `${v > 0 ? '+' : ''}${Number(v).toFixed(1)} dB`);
+      setRange('hmHigh', p.eq_high_db ?? 0, 'hmValHigh', (v) => `${v > 0 ? '+' : ''}${Number(v).toFixed(1)} dB`);
+      setRange('hmTilt', p.tilt_db ?? 0, 'hmValTilt', (v) => `${v > 0 ? '+' : ''}${Number(v).toFixed(1)} dB`);
+      setRange('hmComp', p.comp_ratio ?? 1.8, 'hmValComp', (v) => `${Number(v).toFixed(1)}:1`);
+      setRange('hmWidth', p.stereo_width ?? 1.0, 'hmValWidth', (v) => `${Number(v).toFixed(2)}x`);
+      setRange('hmGain', p.gain_db ?? 0, 'hmValGain', (v) => `${v > 0 ? '+' : ''}${Number(v).toFixed(1)} dB`);
+    }
+
+    function collectMasteringParams() {
+      return {
+        target_lufs: parseFloat(byId('hmLufs')?.value || '-14'),
+        true_peak_db: parseFloat(byId('hmTP')?.value || '-1'),
+        eq_low_db: parseFloat(byId('hmLow')?.value || '0'),
+        eq_mid_db: parseFloat(byId('hmMid')?.value || '0'),
+        eq_high_db: parseFloat(byId('hmHigh')?.value || '0'),
+        tilt_db: parseFloat(byId('hmTilt')?.value || '0'),
+        comp_ratio: parseFloat(byId('hmComp')?.value || '1.8'),
+        stereo_width: parseFloat(byId('hmWidth')?.value || '1.05'),
+        gain_db: parseFloat(byId('hmGain')?.value || '0'),
+        fade_in_sec: parseFloat(byId('hmFadeIn')?.value || '0'),
+        fade_out_sec: parseFloat(byId('hmFadeOut')?.value || '0'),
+      };
+    }
+
+    async function analyzeCurrent(force = false) {
+      if (!selectedTrackId) return;
+      const btn = byId('hifiAnalyzeBtn');
+      if (btn) btn.disabled = true;
+      toast('Ejecutando análisis real con FFprobe / EBU R128 / FFT...', 'info');
+      try {
+        await apiJson(`/api/hifi/tracks/${encodeURIComponent(selectedTrackId)}/analyze`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ asset_id: selectedAssetId, force }),
+        });
+        toast('Análisis Hi-Fi completado y guardado en caché.', 'ok');
+        await inspectTrack(selectedTrackId);
+      } catch (err) {
+        toast('Error en análisis Hi-Fi: ' + err.message, 'err');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    async function runMastering() {
+      if (!selectedTrackId) return;
+      const btn = byId('hifiMasterRunBtn');
+      const stEl = byId('hifiMasterStatus');
+      if (btn) btn.disabled = true;
+      if (stEl) stEl.textContent = 'Masterizando en dos pasadas (sin alterar original)...';
+      try {
+        const res = await apiJson(`/api/hifi/tracks/${encodeURIComponent(selectedTrackId)}/master`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            source_asset_id: detail?.original_asset_id || selectedAssetId,
+            profile_id: byId('hifiMasterProfile')?.value || 'master_natural',
+            output_format: byId('hifiMasterFormat')?.value || 'wav',
+            sample_rate: byId('hifiMasterSR')?.value ? parseInt(byId('hifiMasterSR').value, 10) : null,
+            bit_depth: byId('hifiMasterBits')?.value ? parseInt(byId('hifiMasterBits').value, 10) : null,
+            params: collectMasteringParams(),
+            wait: false,
+          }),
+        });
+        const jobId = res.job?.job_id;
+        if (!jobId) throw new Error('No se recibió job_id');
+        if (activeJobPoll) clearInterval(activeJobPoll);
+        activeJobPoll = setInterval(async () => {
+          try {
+            const jr = await apiJson(`/api/hifi/mastering/jobs/${encodeURIComponent(jobId)}`);
+            const j = jr.job;
+            if (stEl) stEl.textContent = `Estado: ${j.status} (${j.progress_pct}%)`;
+            if (j.status === 'completed') {
+              clearInterval(activeJobPoll); activeJobPoll = null;
+              if (btn) btn.disabled = false;
+              toast('Masterización completada como nueva versión independiente.', 'ok');
+              await inspectTrack(selectedTrackId);
+            } else if (j.status === 'failed' || j.status === 'cancelled') {
+              clearInterval(activeJobPoll); activeJobPoll = null;
+              if (btn) btn.disabled = false;
+              toast(`Masterización ${j.status}: ${j.error_msg || ''}`, 'err');
+            }
+          } catch (_) {}
+        }, 1500);
+      } catch (err) {
+        if (btn) btn.disabled = false;
+        if (stEl) stEl.textContent = '';
+        toast('Error iniciando masterización: ' + err.message, 'err');
+      }
+    }
+
+    async function saveCustomPreset() {
+      const name = prompt('Nombre del nuevo preset personalizado de masterización:');
+      if (!name || !name.trim()) return;
+      try {
+        await apiJson('/api/hifi/mastering/presets', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: name.trim(), params: collectMasteringParams() }),
+        });
+        toast(`Preset "${name.trim()}" guardado.`, 'ok');
+        await inspectTrack(selectedTrackId);
+      } catch (err) {
+        toast('Error guardando preset: ' + err.message, 'err');
+      }
+    }
+
+    async function uploadUserAudio(file) {
+      if (!file || !selectedTrackId) return;
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('label', `Audio usuario (${file.name.slice(0, 40)})`);
+      toast('Validando e importando audio original del usuario...', 'info');
+      try {
+        const res = await apiJson(`/api/hifi/tracks/${encodeURIComponent(selectedTrackId)}/import-audio`, { method: 'POST', body: fd });
+        toast(res.deduplicated ? 'Archivo idéntico ya registrado (deduplicado por SHA-256).' : 'Audio original importado y protegido.', 'ok');
+        await inspectTrack(selectedTrackId);
+      } catch (err) {
+        toast('Error importando audio: ' + err.message, 'err');
+      }
+    }
+
+    async function requestProviderWav() {
+      if (!detail || !detail.provider_wav_status?.eligible) return;
+      const ok = window.AppDialog
+        ? await window.AppDialog.confirm(
+            'Esta acción solicitará conversión WAV oficial a UdioAPI (POST /api/v2/wav/generate) y consumirá créditos de tu cuenta UdioAPI.\n\n¿Confirmás que deseás continuar?',
+            { title: 'Confirmar consumo de créditos UdioAPI', type: 'warning', confirmText: 'Solicitar WAV', cancelText: 'Cancelar' }
+          )
+        : confirm('¿Confirmás solicitar WAV en UdioAPI consumiendo créditos?');
+      if (!ok) return;
+      toast('Solicitando WAV oficial a UdioAPI...', 'info');
+      try {
+        await apiJson(`/api/hifi/tracks/${encodeURIComponent(selectedTrackId)}/request-provider-wav`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ confirm_credit_spend: true }),
+        });
+        toast('WAV del proveedor obtenido y guardado en Drive.', 'ok');
+        await inspectTrack(selectedTrackId);
+      } catch (err) {
+        toast('Error solicitando WAV: ' + err.message, 'err');
+      }
+    }
+
+    function playAsset(assetId, labelSuffix = '') {
+      if (!detail || !assetId) return;
+      const a = (detail.assets || []).find((x) => x.asset_id === assetId);
+      if (!a) return;
+      const tr = detail.track;
+      playSingleViaGlobal({
+        id: tr.id,
+        title: labelSuffix ? `${tr.title} [${labelSuffix}]` : tr.title,
+        audio_url: `/api/hifi/assets/${encodeURIComponent(assetId)}/stream`,
+        image_url: tr.image_url || '',
+        duration: a.duration_sec || tr.duration || 0,
+      });
+    }
+
+    function toggleAbComp(checked) {
+      abCompensated = Boolean(checked);
+      applyAbVolume();
+    }
+
+    function applyAbVolume() {
+      const audioEl = document.querySelector('audio');
+      if (!audioEl) return;
+      const ab = detail?.ab_loudness_compensation || {};
+      if (abMode === 'master' && abCompensated && ab.available && ab.master_linear_gain) {
+        audioEl.volume = Math.max(0.15, Math.min(1.0, ab.master_linear_gain));
+      } else {
+        audioEl.volume = 1.0;
+      }
+    }
+
+    function switchAB(mode) {
+      abMode = mode;
+      const targetId = mode === 'master' ? detail?.latest_master_asset_id : detail?.original_asset_id;
+      if (!targetId) return;
+      playAsset(targetId, mode === 'master' ? 'B: Master' : 'A: Original');
+      setTimeout(applyAbVolume, 250);
+    }
+
+    async function quickAddToAlbum(trackId) {
+      window.showView('albums');
+      if (window.RodrixAlbumStudio) {
+        await window.RodrixAlbumStudio.load();
+        await window.RodrixAlbumStudio.addTrackToCurrentOrPrompt(trackId);
+      }
+    }
+
+    return {
+      load,
+      setFilter,
+      inspectTrack,
+      selectAsset,
+      analyzeCurrent,
+      applyProfilePreset,
+      runMastering,
+      saveCustomPreset,
+      uploadUserAudio,
+      requestProviderWav,
+      playAsset,
+      toggleAbComp,
+      switchAB,
+      quickAddToAlbum,
+    };
+  })();
+
+  // ========================================================================
+  // 3. RODRIX ALBUM STUDIO — PROYECTOS, PORTADAS, MASTER Y EXPORTACIÓN ZIP
+  // ========================================================================
+  window.RodrixAlbumStudio = (function () {
+    let albums = [];
+    let artists = [];
+    let coverTemplates = [];
+    let selectedAlbumId = '';
+    let activeAlbum = null;
+    let activeSubtab = 'tracks';
+    let lastAnalysis = null;
+    let dragSourceAtId = null;
+
+    async function load() {
+      const [aRes, artRes, tplRes] = await Promise.all([
+        apiJson('/api/albums').catch(() => ({ albums: [] })),
+        apiJson('/api/artists').catch(() => ({ artists: [] })),
+        apiJson('/api/albums/cover-templates').catch(() => ({ templates: [] })),
+      ]);
+      albums = aRes.albums || [];
+      artists = artRes.artists || [];
+      coverTemplates = tplRes.templates || [];
+      if (!selectedAlbumId && albums.length) selectedAlbumId = albums[0].album_id;
+      renderSidebar();
+      if (selectedAlbumId) await selectAlbum(selectedAlbumId);
+      else renderEmptyState();
+    }
+
+    function renderSidebar() {
+      const el = byId('albProjectsList');
+      if (!el) return;
+      if (!albums.length) {
+        el.innerHTML = '<p style="font-size:12px;color:#94A3B8;padding:6px">Sin proyectos todavía. Pulsá <strong>Nuevo Proyecto</strong>.</p>';
+        return;
+      }
+      el.innerHTML = albums.map((a) => `
+        <button type="button" class="hifi-track-item ${a.album_id === selectedAlbumId ? 'active' : ''}" onclick="window.RodrixAlbumStudio.selectAlbum('${escHtml(a.album_id)}')">
+          <div class="st-thumb" style="width:40px;height:40px">${a.cover_url ? `<img src="${escHtml(a.cover_url)}" alt="">` : '<i class="ph ph-disc"></i>'}</div>
+          <div style="min-width:0;flex:1">
+            <div class="st-row-title">${escHtml(a.title)}</div>
+            <div class="st-row-meta">${escHtml(a.release_type.toUpperCase())} • ${a.track_count || 0} pistas • ${escHtml(a.status)}</div>
+          </div>
+        </button>`).join('');
+    }
+
+    function renderEmptyState() {
+      const body = byId('albWorkspaceBody');
+      if (body) {
+        body.innerHTML = `<div class="st-card" style="text-align:center;padding:34px 18px">
+          <i class="ph ph-disc" style="font-size:44px;color:#818CF8"></i>
+          <h3 style="margin:10px 0 6px;color:#F8FAFC">Creá tu primer proyecto en Rodrix Album Studio</h3>
+          <p style="font-size:12.5px;color:#94A3B8;max-width:480px;margin:0 auto 14px">Reuní canciones de tu biblioteca, diseñá la portada, nivelá y masterizá el álbum completo, exportá en ZIP y publicalo internamente en Mi Discografía.</p>
+          <button type="button" class="btn-main" onclick="window.RodrixAlbumStudio.openCreateModal()"><i class="ph ph-plus"></i> Crear nuevo álbum</button>
+        </div>`;
+      }
+    }
+
+    async function selectAlbum(albumId) {
+      selectedAlbumId = albumId;
+      lastAnalysis = null;
+      renderSidebar();
+      try {
+        const res = await apiJson(`/api/albums/${encodeURIComponent(albumId)}`);
+        activeAlbum = res.album;
+        renderWorkspace();
+      } catch (err) {
+        toast('Error cargando álbum: ' + err.message, 'err');
+      }
+    }
+
+    function setSubtab(tab) {
+      activeSubtab = tab;
+      renderWorkspace();
+    }
+
+    async function openCreateModal() {
+      const title = prompt('Nombre del nuevo álbum / proyecto (ej: Alabanza en Vivo Vol. 1):');
+      if (!title || !title.trim()) return;
+      try {
+        const res = await apiJson('/api/albums', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title: title.trim(), release_type: 'album', status: 'draft' }),
+        });
+        toast(`Proyecto "${res.album.title}" creado.`, 'ok');
+        selectedAlbumId = res.album.album_id;
+        await load();
+      } catch (err) {
+        toast('Error creando álbum: ' + err.message, 'err');
+      }
+    }
+
+    async function addTrackToCurrentOrPrompt(trackId) {
+      if (!selectedAlbumId) {
+        const created = await apiJson('/api/albums', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title: 'Nuevo Proyecto de Álbum', track_ids: [trackId] }),
+        });
+        selectedAlbumId = created.album.album_id;
+        toast('Proyecto creado y canción agregada.', 'ok');
+        await load();
+        return;
+      }
+      await apiJson(`/api/albums/${encodeURIComponent(selectedAlbumId)}/tracks`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ track_ids: [trackId] }),
+      });
+      toast('Canción agregada al proyecto actual (referencia sin duplicación física).', 'ok');
+      await selectAlbum(selectedAlbumId);
+    }
+
+    function renderWorkspace() {
+      const body = byId('albWorkspaceBody');
+      if (!body || !activeAlbum) return;
+      const a = activeAlbum;
+      const tracks = a.tracks || [];
+
+      body.innerHTML = `
+        <div class="st-card" style="margin-bottom:14px">
+          <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;justify-content:space-between">
+            <div style="display:flex;gap:12px;align-items:center">
+              <div class="st-thumb" style="width:68px;height:68px;border-radius:12px">${a.cover_url ? `<img src="${escHtml(a.cover_url)}" alt="">` : '<i class="ph ph-disc" style="font-size:28px"></i>'}</div>
+              <div>
+                <h3 style="margin:0;font-size:18px;color:#F8FAFC">${escHtml(a.title)}</h3>
+                <div style="font-size:12px;color:#94A3B8;margin-top:2px">${escHtml(a.primary_artist || 'Artista sin definir')} • ${tracks.length} pistas • Duración total: <strong>${fmtDur(a.total_duration_sec)}</strong></div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+                  <span class="st-pill indigo">${escHtml(a.release_type.toUpperCase())}</span>
+                  <span class="st-pill emerald">${escHtml(a.status)}</span>
+                  <span class="st-pill">${escHtml(a.quality_summary)}</span>
+                </div>
+              </div>
+            </div>
+            <div style="display:flex;gap:7px;flex-wrap:wrap">
+              <button type="button" class="btn-main" style="padding:8px 13px;font-size:12px" onclick="window.RodrixAlbumStudio.playFullAlbum()"><i class="ph ph-play"></i> Reproducir álbum</button>
+              <button type="button" class="btn-sec" style="padding:8px 12px;font-size:12px" onclick="window.RodrixAlbumStudio.duplicateCurrent()"><i class="ph ph-copy"></i> Duplicar</button>
+              <button type="button" class="btn-sec" style="padding:8px 12px;font-size:12px;border-color:rgba(52,211,153,0.5);color:#6EE7B7" onclick="window.RodrixAlbumStudio.publishCurrent()"><i class="ph ph-vinyl-record"></i> Publicar en Mi Discografía</button>
+              <button type="button" class="btn-sec" style="padding:8px 11px;font-size:12px;color:#FDA4AF" onclick="window.RodrixAlbumStudio.deleteCurrent()"><i class="ph ph-trash"></i></button>
+            </div>
+          </div>
+        </div>
+
+        <div class="alb-subtabs">
+          <button type="button" class="alb-subtab-btn ${activeSubtab === 'tracks' ? 'active' : ''}" onclick="window.RodrixAlbumStudio.setSubtab('tracks')"><i class="ph ph-list-numbers"></i> Pistas (${tracks.length})</button>
+          <button type="button" class="alb-subtab-btn ${activeSubtab === 'meta' ? 'active' : ''}" onclick="window.RodrixAlbumStudio.setSubtab('meta')"><i class="ph ph-note-pencil"></i> Metadatos y Créditos</button>
+          <button type="button" class="alb-subtab-btn ${activeSubtab === 'cover' ? 'active' : ''}" onclick="window.RodrixAlbumStudio.setSubtab('cover')"><i class="ph ph-image"></i> Portada</button>
+          <button type="button" class="alb-subtab-btn ${activeSubtab === 'master' ? 'active' : ''}" onclick="window.RodrixAlbumStudio.setSubtab('master')"><i class="ph ph-faders"></i> Masterización Integral</button>
+          <button type="button" class="alb-subtab-btn ${activeSubtab === 'export' ? 'active' : ''}" onclick="window.RodrixAlbumStudio.setSubtab('export')"><i class="ph ph-package"></i> Exportar ZIP &amp; Transiciones</button>
+        </div>
+
+        <div id="albSubtabContent"></div>
+      `;
+
+      const sub = byId('albSubtabContent');
+      if (activeSubtab === 'tracks') renderSubTracks(sub);
+      else if (activeSubtab === 'meta') renderSubMeta(sub);
+      else if (activeSubtab === 'cover') renderSubCover(sub);
+      else if (activeSubtab === 'master') renderSubMaster(sub);
+      else if (activeSubtab === 'export') renderSubExport(sub);
+    }
+
+    function renderSubTracks(container) {
+      const tracks = activeAlbum.tracks || [];
+      container.innerHTML = `
+        <div class="st-card">
+          <div class="st-card-head">
+            <h3><i class="ph ph-queue" style="color:#818CF8"></i> Lista ordenada de pistas (arrastrar o usar botones ▲/▼)</h3>
+            <button type="button" class="btn-main" style="padding:7px 13px;font-size:12px" onclick="window.RodrixAlbumStudio.openTrackPicker()">
+              <i class="ph ph-plus"></i> Agregar canciones (Biblioteca / Favoritos)
+            </button>
+          </div>
+          <div id="albTracksContainer">
+            ${tracks.length ? tracks.map((t, idx) => `
+              <div class="alb-track-row" draggable="true" data-atid="${escHtml(t.album_track_id)}"
+                   ondragstart="window.RodrixAlbumStudio.onDragStart('${escHtml(t.album_track_id)}')"
+                   ondragover="event.preventDefault();this.classList.add('drag-over')"
+                   ondragleave="this.classList.remove('drag-over')"
+                   ondrop="this.classList.remove('drag-over');window.RodrixAlbumStudio.onDrop('${escHtml(t.album_track_id)}')">
+                <span class="st-pill indigo" style="min-width:28px;justify-content:center">${t.track_number}</span>
+                <div class="st-thumb" style="width:38px;height:38px">${t.image_url ? `<img src="${escHtml(t.image_url)}" alt="">` : '<i class="ph ph-music-note"></i>'}</div>
+                <div style="min-width:140px;flex:1">
+                  <div class="st-row-title">${escHtml(t.title)}</div>
+                  <div class="st-row-meta">${fmtDur(t.duration_sec)} • ${escHtml(t.version_label)} • ${escHtml(t.quality_label)} • ${t.integrated_lufs !== null ? t.integrated_lufs + ' LUFS' : 'Sin análisis'}${t.true_peak_dbtp !== null ? ' • TP ' + t.true_peak_dbtp + ' dB' : ''}</div>
+                </div>
+                <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap">
+                  ${(t.available_assets || []).length > 1 ? `
+                  <select style="width:auto;padding:4px 7px;font-size:11px" onchange="window.RodrixAlbumStudio.changeTrackAsset('${escHtml(t.album_track_id)}', this.value)">
+                    ${t.available_assets.map((as) => `<option value="${escHtml(as.asset_id)}" ${(t.master_asset_id || t.selected_asset_id) === as.asset_id ? 'selected' : ''}>${escHtml(as.label)}</option>`).join('')}
+                  </select>` : ''}
+                  <button type="button" class="btn-sec" style="padding:4px 8px;font-size:11px" title="Reproducir pista" onclick="window.RodrixAlbumStudio.playTrackAt(${idx})"><i class="ph ph-play"></i></button>
+                  <button type="button" class="btn-sec" style="padding:4px 8px;font-size:11px" title="Subir" ${idx === 0 ? 'disabled' : ''} onclick="window.RodrixAlbumStudio.moveTrack(${idx}, -1)">▲</button>
+                  <button type="button" class="btn-sec" style="padding:4px 8px;font-size:11px" title="Bajar" ${idx === tracks.length - 1 ? 'disabled' : ''} onclick="window.RodrixAlbumStudio.moveTrack(${idx}, 1)">▼</button>
+                  <button type="button" class="btn-sec" style="padding:4px 8px;font-size:11px" title="Abrir en Hi-Fi" onclick="window.RodrixStudioNav.openInHiFi('${escHtml(t.track_id)}')"><i class="ph ph-waveform"></i></button>
+                  <button type="button" class="btn-sec" style="padding:4px 8px;font-size:11px;color:#FDA4AF" title="Quitar del álbum (no borra la canción)" onclick="window.RodrixAlbumStudio.removeTrack('${escHtml(t.album_track_id)}')"><i class="ph ph-x"></i></button>
+                </div>
+              </div>`).join('') : '<p style="font-size:12.5px;color:#94A3B8">Todavía no agregaste pistas a este álbum. Usá el botón superior para seleccionar canciones existentes sin duplicarlas.</p>'}
+          </div>
+          <div id="albTrackPickerInline" style="display:none;margin-top:14px;padding-top:14px;border-top:1px solid rgba(148,163,184,0.16)"></div>
+        </div>
+      `;
+    }
+
+    async function openTrackPicker() {
+      const box = byId('albTrackPickerInline');
+      if (!box) return;
+      box.style.display = 'block';
+      box.innerHTML = '<i class="ph ph-spinner spinning"></i> Cargando biblioteca y favoritos...';
+      try {
+        const lib = await apiJson('/api/library');
+        const list = Array.isArray(lib) ? lib : (lib.tracks || []);
+        const favIds = new Set(window.RodrixMusicExperience?.getFavorites?.() || []);
+        box.innerHTML = `
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px">
+            <strong style="font-size:13px;color:#E2E8F0">Seleccioná una o varias canciones para agregar:</strong>
+            <div style="display:flex;gap:6px">
+              <button type="button" class="btn-main" style="padding:6px 12px;font-size:12px" onclick="window.RodrixAlbumStudio.confirmPickerSelection()">Agregar seleccionadas</button>
+              <button type="button" class="btn-sec" style="padding:6px 10px;font-size:12px" onclick="document.getElementById('albTrackPickerInline').style.display='none'">Cerrar</button>
+            </div>
+          </div>
+          <div style="max-height:240px;overflow-y:auto;display:flex;flex-direction:column;gap:5px">
+            ${list.map((t) => `
+              <label class="st-list-row" style="cursor:pointer;margin-bottom:0">
+                <span style="display:flex;align-items:center;gap:8px">
+                  <input type="checkbox" class="alb-pick-chk" value="${escHtml(t.id)}">
+                  <span>${escHtml(t.title || 'Sin título')}</span>
+                  ${favIds.has(String(t.id)) ? '<span class="st-pill rose">★ Favorito</span>' : ''}
+                </span>
+                <span style="font-size:11px;color:#94A3B8">${fmtDur(t.duration)}</span>
+              </label>`).join('')}
+          </div>`;
+      } catch (err) {
+        box.innerHTML = `<p style="color:#FCA5A5">Error: ${escHtml(err.message)}</p>`;
+      }
+    }
+
+    async function confirmPickerSelection() {
+      const ids = Array.from(document.querySelectorAll('.alb-pick-chk:checked')).map((el) => el.value);
+      if (!ids.length) { toast('Seleccioná al menos una canción.', 'warn'); return; }
+      try {
+        const res = await apiJson(`/api/albums/${encodeURIComponent(selectedAlbumId)}/tracks`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ track_ids: ids }),
+        });
+        activeAlbum = res.album;
+        toast(`${ids.length} canción(es) agregadas al álbum.`, 'ok');
+        renderSidebar();
+        renderWorkspace();
+      } catch (err) {
+        toast('Error agregando canciones: ' + err.message, 'err');
+      }
+    }
+
+    function onDragStart(atid) { dragSourceAtId = atid; }
+
+    async function onDrop(targetAtId) {
+      if (!dragSourceAtId || dragSourceAtId === targetAtId || !activeAlbum) return;
+      const ids = (activeAlbum.tracks || []).map((t) => t.album_track_id);
+      const from = ids.indexOf(dragSourceAtId);
+      const to = ids.indexOf(targetAtId);
+      if (from < 0 || to < 0) return;
+      ids.splice(to, 0, ids.splice(from, 1)[0]);
+      await commitOrder(ids);
+    }
+
+    async function moveTrack(idx, delta) {
+      const ids = (activeAlbum.tracks || []).map((t) => t.album_track_id);
+      const nxt = idx + delta;
+      if (nxt < 0 || nxt >= ids.length) return;
+      [ids[idx], ids[nxt]] = [ids[nxt], ids[idx]];
+      await commitOrder(ids);
+    }
+
+    async function commitOrder(orderedIds) {
+      try {
+        const res = await apiJson(`/api/albums/${encodeURIComponent(selectedAlbumId)}/tracks/reorder`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ordered_album_track_ids: orderedIds }),
+        });
+        activeAlbum = res.album;
+        renderWorkspace();
+      } catch (err) {
+        toast('Error reordenando pistas: ' + err.message, 'err');
+      }
+    }
+
+    async function changeTrackAsset(atId, assetId) {
+      try {
+        const res = await apiJson(`/api/albums/${encodeURIComponent(selectedAlbumId)}/tracks/${encodeURIComponent(atId)}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ selected_asset_id: assetId, master_asset_id: '' }),
+        });
+        activeAlbum = res.album;
+        toast('Versión de audio actualizada para esta pista.', 'ok');
+        renderWorkspace();
+      } catch (err) {
+        toast('Error actualizando versión: ' + err.message, 'err');
+      }
+    }
+
+    async function removeTrack(atId) {
+      try {
+        const res = await apiJson(`/api/albums/${encodeURIComponent(selectedAlbumId)}/tracks/${encodeURIComponent(atId)}`, { method: 'DELETE' });
+        activeAlbum = res.album;
+        toast('Pista quitada del álbum (la canción original sigue intacta en tu biblioteca).', 'info');
+        renderSidebar();
+        renderWorkspace();
+      } catch (err) {
+        toast('Error quitando pista: ' + err.message, 'err');
+      }
+    }
+
+    function renderSubMeta(container) {
+      const a = activeAlbum;
+      container.innerHTML = `
+        <div class="st-card">
+          <div class="alb-form-grid">
+            <div class="field"><label class="label">Nombre del álbum</label><input type="text" id="amTitle" value="${escHtml(a.title)}"></div>
+            <div class="field"><label class="label">Tipo de proyecto</label>
+              <select id="amType">
+                ${[['album','Álbum'],['ep','EP'],['single','Single'],['compilation','Recopilación'],['live','Álbum en vivo'],['special_edition','Edición especial'],['custom','Personalizado']].map(([v,l]) => `<option value="${v}" ${a.release_type === v ? 'selected' : ''}>${l}</option>`).join('')}
+              </select>
+            </div>
+            <div class="field"><label class="label">Estado de producción</label>
+              <select id="amStatus">
+                ${[['draft','Borrador'],['in_production','En producción'],['mastering','En masterización'],['ready_to_publish','Listo para publicar'],['published','Publicado en Mi Discografía'],['archived','Archivado']].map(([v,l]) => `<option value="${v}" ${a.status === v ? 'selected' : ''}>${l}</option>`).join('')}
+              </select>
+            </div>
+            <div class="field"><label class="label">Perfil artístico asociado</label>
+              <select id="amArtistProfile">
+                <option value="">(Ninguno)</option>
+                ${artists.map((ar) => `<option value="${escHtml(ar.artist_id)}" ${a.artist_profile_id === ar.artist_id ? 'selected' : ''}>${escHtml(ar.artist_name)}</option>`).join('')}
+              </select>
+            </div>
+            <div class="field"><label class="label">Artista principal</label><input type="text" id="amPrimaryArtist" value="${escHtml(a.primary_artist)}"></div>
+            <div class="field"><label class="label">Artistas invitados</label><input type="text" id="amFeat" value="${escHtml(a.featured_artists)}"></div>
+            <div class="field"><label class="label">Género</label><input type="text" id="amGenre" value="${escHtml(a.genre)}"></div>
+            <div class="field"><label class="label">Subgénero</label><input type="text" id="amSubgenre" value="${escHtml(a.subgenre)}"></div>
+            <div class="field"><label class="label">Año</label><input type="number" id="amYear" value="${escHtml(a.year || '')}"></div>
+            <div class="field"><label class="label">Fecha de lanzamiento</label><input type="date" id="amDate" value="${escHtml(a.release_date)}"></div>
+            <div class="field"><label class="label">Idioma</label><input type="text" id="amLang" value="${escHtml(a.language || 'es')}"></div>
+            <div class="field"><label class="label">Productor</label><input type="text" id="amProducer" value="${escHtml(a.producer)}"></div>
+            <div class="field"><label class="label">Compositor</label><input type="text" id="amComposer" value="${escHtml(a.composer)}"></div>
+            <div class="field"><label class="label">Autor de letras</label><input type="text" id="amLyricist" value="${escHtml(a.lyricist)}"></div>
+            <div class="field"><label class="label">Sello discográfico (opcional)</label><input type="text" id="amLabel" value="${escHtml(a.record_label)}"></div>
+            <div class="field"><label class="label">ISRC (solo si disponés de código real)</label><input type="text" id="amIsrc" value="${escHtml(a.isrc)}" placeholder="Opcional — no inventar"></div>
+            <div class="field"><label class="label">UPC (solo si disponés de código real)</label><input type="text" id="amUpc" value="${escHtml(a.upc)}" placeholder="Opcional — no inventar"></div>
+          </div>
+          <div class="field" style="margin-top:10px"><label class="label">Descripción</label><textarea id="amDesc" style="min-height:70px">${escHtml(a.description)}</textarea></div>
+          <div class="field"><label class="label">Concepto artístico</label><textarea id="amConcept" style="min-height:60px">${escHtml(a.artistic_concept)}</textarea></div>
+          <div class="field"><label class="label">Derechos y créditos</label><textarea id="amRights" style="min-height:60px">${escHtml(a.rights_credits)}</textarea></div>
+          <button type="button" class="btn-main" onclick="window.RodrixAlbumStudio.saveMetadata()"><i class="ph ph-floppy-disk"></i> Guardar metadatos</button>
+        </div>
+      `;
+    }
+
+    async function saveMetadata() {
+      try {
+        const res = await apiJson(`/api/albums/${encodeURIComponent(selectedAlbumId)}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            title: byId('amTitle')?.value,
+            release_type: byId('amType')?.value,
+            status: byId('amStatus')?.value,
+            artist_profile_id: byId('amArtistProfile')?.value,
+            primary_artist: byId('amPrimaryArtist')?.value,
+            featured_artists: byId('amFeat')?.value,
+            genre: byId('amGenre')?.value,
+            subgenre: byId('amSubgenre')?.value,
+            year: byId('amYear')?.value ? parseInt(byId('amYear').value, 10) : null,
+            release_date: byId('amDate')?.value,
+            language: byId('amLang')?.value,
+            producer: byId('amProducer')?.value,
+            composer: byId('amComposer')?.value,
+            lyricist: byId('amLyricist')?.value,
+            record_label: byId('amLabel')?.value,
+            isrc: byId('amIsrc')?.value,
+            upc: byId('amUpc')?.value,
+            description: byId('amDesc')?.value,
+            artistic_concept: byId('amConcept')?.value,
+            rights_credits: byId('amRights')?.value,
+          }),
+        });
+        activeAlbum = res.album;
+        toast('Metadatos y créditos guardados.', 'ok');
+        await load();
+      } catch (err) {
+        toast('Error guardando metadatos: ' + err.message, 'err');
+      }
+    }
+
+    function renderSubCover(container) {
+      const a = activeAlbum;
+      const cm = a.cover_meta || {};
+      container.innerHTML = `
+        <div class="st-card">
+          <div style="display:flex;gap:18px;flex-wrap:wrap;align-items:flex-start">
+            <div>
+              <div class="alb-cover-preview">${a.cover_url ? `<img src="${escHtml(a.cover_url)}?t=${Date.now()}" alt="Portada">` : '<span>Sin portada</span>'}</div>
+              ${cm.output_width ? `<div style="font-size:11px;color:#94A3B8;margin-top:6px;max-width:220px">${cm.output_width}×${cm.output_height} px • ${cm.is_upscaled ? '<span style="color:#FCD34D">Reescalada desde ' + cm.native_width + '×' + cm.native_height + '</span>' : 'Resolución nativa'}</div>` : ''}
+            </div>
+            <div style="flex:1;min-width:260px">
+              <h4 style="margin:0 0 10px;color:#F8FAFC">Diseñador local de portadas (hasta 3000×3000 px, 0 créditos)</h4>
+              <div class="alb-form-grid">
+                <div class="field"><label class="label">Plantilla gráfica</label>
+                  <select id="covTpl">${coverTemplates.map((t) => `<option value="${escHtml(t.id)}">${escHtml(t.name)}</option>`).join('')}</select>
+                </div>
+                <div class="field"><label class="label">Resolución cuadrada</label>
+                  <select id="covSize">
+                    <option value="1600" selected>1600 × 1600 px (Rápido)</option>
+                    <option value="2400">2400 × 2400 px</option>
+                    <option value="3000">3000 × 3000 px (Máster)</option>
+                  </select>
+                </div>
+                <div class="field"><label class="label">Tipografía</label>
+                  <select id="covFont"><option value="sans">Moderna Sans</option><option value="serif">Clásica Serif</option><option value="mono">Estudio Mono</option></select>
+                </div>
+                <div class="field"><label class="label">Posición del texto</label>
+                  <select id="covPos"><option value="bottom" selected>Inferior</option><option value="center">Centro</option><option value="top">Superior</option></select>
+                </div>
+                <div class="field"><label class="label">Título en portada</label><input type="text" id="covTitle" value="${escHtml(a.title)}"></div>
+                <div class="field"><label class="label">Artista en portada</label><input type="text" id="covArtist" value="${escHtml(a.primary_artist)}"></div>
+                <div class="field"><label class="label">Color texto / acento</label>
+                  <div style="display:flex;gap:8px"><input type="color" id="covTextCol" value="#F8FAFC"><input type="color" id="covAccCol" value="#818CF8"></div>
+                </div>
+                <div class="field"><label class="label">Escala texto</label><input type="range" id="covScale" min="0.7" max="1.4" step="0.1" value="1.0"></div>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+                <button type="button" class="btn-main" onclick="window.RodrixAlbumStudio.generateTemplateCover('front')"><i class="ph ph-sparkle"></i> Generar portada</button>
+                <button type="button" class="btn-sec" onclick="window.RodrixAlbumStudio.generateTemplateCover('back')"><i class="ph ph-cards"></i> Generar contraportada</button>
+                <label class="btn-sec" style="cursor:pointer;display:inline-flex;align-items:center;gap:6px">
+                  <i class="ph ph-upload-simple"></i> Subir imagen propia (recorte cuadrado)
+                  <input type="file" accept="image/png,image/jpeg,image/webp" style="display:none" onchange="window.RodrixAlbumStudio.uploadCover(this.files[0], 'front')">
+                </label>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    async function generateTemplateCover(kind = 'front') {
+      toast('Generando portada profesional...', 'info');
+      try {
+        const res = await apiJson(`/api/albums/${encodeURIComponent(selectedAlbumId)}/cover/template`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            kind,
+            template_id: byId('covTpl')?.value || 'studio_dark',
+            size: parseInt(byId('covSize')?.value || '1600', 10),
+            font_style: byId('covFont')?.value || 'sans',
+            text_position: byId('covPos')?.value || 'bottom',
+            title: byId('covTitle')?.value || activeAlbum.title,
+            artist: byId('covArtist')?.value || activeAlbum.primary_artist,
+            text_color: byId('covTextCol')?.value || '#F8FAFC',
+            accent_color: byId('covAccCol')?.value || '#818CF8',
+            text_scale: parseFloat(byId('covScale')?.value || '1.0'),
+          }),
+        });
+        activeAlbum = res.album;
+        toast('Portada generada y sincronizada.', 'ok');
+        renderSidebar();
+        renderWorkspace();
+      } catch (err) {
+        toast('Error generando portada: ' + err.message, 'err');
+      }
+    }
+
+    async function uploadCover(file, kind = 'front') {
+      if (!file) return;
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('kind', kind);
+      fd.append('size', byId('covSize')?.value || '1600');
+      fd.append('overlay_title', byId('covTitle')?.value || '');
+      fd.append('overlay_artist', byId('covArtist')?.value || '');
+      fd.append('font_style', byId('covFont')?.value || 'sans');
+      fd.append('text_position', byId('covPos')?.value || 'bottom');
+      toast('Procesando y encuadrando imagen...', 'info');
+      try {
+        const res = await apiJson(`/api/albums/${encodeURIComponent(selectedAlbumId)}/cover/upload`, { method: 'POST', body: fd });
+        activeAlbum = res.album;
+        toast(res.cover_meta?.resolution_disclosure || 'Portada subida con éxito.', 'ok');
+        renderSidebar();
+        renderWorkspace();
+      } catch (err) {
+        toast('Error subiendo portada: ' + err.message, 'err');
+      }
+    }
+
+    function renderSubMaster(container) {
+      const an = lastAnalysis;
+      container.innerHTML = `
+        <div class="st-card">
+          <div class="st-card-head">
+            <h3><i class="ph ph-faders" style="color:#F59E0B"></i> Análisis Conjunto y Masterización del Álbum</h3>
+            <button type="button" class="btn-sec" onclick="window.RodrixAlbumStudio.analyzeAlbum()"><i class="ph ph-chart-bar"></i> Analizar álbum completo</button>
+          </div>
+          ${an ? `
+            <div class="hifi-meters-grid" style="margin-bottom:12px">
+              <div class="hifi-metric-box"><div class="lbl">LUFS Promedio</div><div class="val">${an.summary.average_lufs ?? 'N/D'} LUFS</div></div>
+              <div class="hifi-metric-box"><div class="lbl">Diferencia Máx.</div><div class="val">${an.summary.lufs_spread_db} dB</div></div>
+              <div class="hifi-metric-box"><div class="lbl">DR Promedio</div><div class="val">${an.summary.average_dynamic_range_db ?? 'N/D'} dB</div></div>
+              <div class="hifi-metric-box"><div class="lbl">Coherencia</div><div class="val" style="font-size:14px">${escHtml(an.summary.coherence_rating)}</div></div>
+            </div>
+            <div class="alb-table-wrap" style="margin-bottom:14px">
+              <table class="alb-table">
+                <thead><tr><th>#</th><th>Canción</th><th>Formato</th><th>SR</th><th>LUFS</th><th>Δ Prom.</th><th>True Peak</th><th>DR</th><th>Ganancia</th></tr></thead>
+                <tbody>
+                  ${an.tracks.map((r) => `
+                    <tr>
+                      <td>${r.track_number}</td>
+                      <td>${escHtml(r.title)}</td>
+                      <td>${escHtml((r.format || '').toUpperCase())}</td>
+                      <td>${r.sample_rate || 0} Hz</td>
+                      <td>${r.integrated_lufs ?? 'N/D'}</td>
+                      <td>${r.delta_from_album_avg_lufs !== null ? (r.delta_from_album_avg_lufs > 0 ? '+' : '') + r.delta_from_album_avg_lufs + ' dB' : 'N/D'}</td>
+                      <td>${r.true_peak_dbtp ?? 'N/D'}</td>
+                      <td>${r.dynamic_range_db ?? 'N/D'}</td>
+                      <td><input type="number" step="0.5" min="-8" max="8" value="${r.gain_offset_db || 0}" style="width:68px;padding:3px 6px;font-size:11.5px" onchange="window.RodrixAlbumStudio.setTrackGain('${escHtml(r.album_track_id)}', this.value)"> dB</td>
+                    </tr>`).join('')}
+                </tbody>
+              </table>
+            </div>
+          ` : '<p style="font-size:12px;color:#94A3B8;margin-bottom:12px">Ejecutá <strong>Analizar álbum completo</strong> para comparar LUFS, True Peak, rango dinámico y frecuencias de muestreo entre todas las pistas.</p>'}
+
+          <div class="alb-form-grid" style="margin-bottom:12px">
+            <div class="field"><label class="label">Perfil global del álbum</label>
+              <select id="albMasterProf">
+                <option value="streaming_balanced">Streaming equilibrado (-14 LUFS)</option>
+                <option value="master_natural">Master natural (-14 LUFS)</option>
+                <option value="high_dynamics">Alta dinámica (-16 LUFS)</option>
+                <option value="worship">Worship (-13.5 LUFS)</option>
+                <option value="gospel">Gospel (-12.5 LUFS)</option>
+                <option value="rock">Rock (-11 LUFS)</option>
+                <option value="pop">Pop (-11.5 LUFS)</option>
+                <option value="acoustic">Acústico (-15 LUFS)</option>
+                <option value="vintage_analog">Vintage analógico (-13.5 LUFS)</option>
+              </select>
+            </div>
+            <div class="field"><label class="label">Loudness objetivo</label><input type="number" id="albMasterLufs" step="0.5" min="-20" max="-8" value="-14"></div>
+            <div class="field"><label class="label">Formato masters</label>
+              <select id="albMasterFmt"><option value="wav">WAV PCM</option><option value="flac">FLAC</option><option value="mp3">MP3 320 kbps</option></select>
+            </div>
+            <div class="field" style="display:flex;align-items:flex-end">
+              <label style="font-size:12px;color:#CBD5E1;display:inline-flex;align-items:center;gap:6px;cursor:pointer">
+                <input type="checkbox" id="albKeepDyn"> Mantener dinámica original (compresión mínima)
+              </label>
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <button type="button" class="btn-main" id="albMasterBtn" onclick="window.RodrixAlbumStudio.runAlbumMastering()"><i class="ph ph-magic-wand"></i> Masterizar álbum completo (secuencial)</button>
+            <span id="albMasterProg" style="font-size:12px;color:#94A3B8"></span>
+          </div>
+        </div>
+      `;
+    }
+
+    async function analyzeAlbum() {
+      toast('Analizando todas las pistas del álbum...', 'info');
+      try {
+        lastAnalysis = await apiJson(`/api/albums/${encodeURIComponent(selectedAlbumId)}/analyze`, { method: 'POST' });
+        toast('Tabla comparativa del álbum lista.', 'ok');
+        renderWorkspace();
+      } catch (err) {
+        toast('Error analizando álbum: ' + err.message, 'err');
+      }
+    }
+
+    async function setTrackGain(atId, val) {
+      try {
+        await apiJson(`/api/albums/${encodeURIComponent(selectedAlbumId)}/tracks/${encodeURIComponent(atId)}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ gain_offset_db: parseFloat(val || '0') }),
+        });
+        toast('Ganancia relativa guardada para la pista.', 'info');
+      } catch (err) {
+        toast('Error guardando ganancia: ' + err.message, 'err');
+      }
+    }
+
+    async function runAlbumMastering() {
+      const btn = byId('albMasterBtn');
+      const prog = byId('albMasterProg');
+      if (btn) btn.disabled = true;
+      if (prog) prog.textContent = 'Iniciando cola secuencial segura...';
+      try {
+        const res = await apiJson(`/api/albums/${encodeURIComponent(selectedAlbumId)}/master`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            profile_id: byId('albMasterProf')?.value || 'streaming_balanced',
+            output_format: byId('albMasterFmt')?.value || 'wav',
+            preserve_original_dynamics: Boolean(byId('albKeepDyn')?.checked),
+            params: { target_lufs: parseFloat(byId('albMasterLufs')?.value || '-14') },
+          }),
+        });
+        const jid = res.job?.job_id;
+        const tmr = setInterval(async () => {
+          try {
+            const st = await apiJson(`/api/hifi/mastering/jobs/${encodeURIComponent(jid)}`);
+            const j = st.job;
+            if (prog) prog.textContent = `${j.status} (${j.progress_pct}%) • ${j.completed_items}/${j.total_items} ${j.current_track_title ? '— ' + j.current_track_title : ''}`;
+            if (['completed', 'completed_with_warnings', 'failed', 'cancelled'].includes(j.status)) {
+              clearInterval(tmr);
+              if (btn) btn.disabled = false;
+              toast(j.status.startsWith('completed') ? 'Masterización del álbum finalizada.' : `Masterización finalizada: ${j.error_msg}`, j.status.startsWith('completed') ? 'ok' : 'warn');
+              await selectAlbum(selectedAlbumId);
+            }
+          } catch (_) {}
+        }, 1800);
+      } catch (err) {
+        if (btn) btn.disabled = false;
+        toast('Error masterizando álbum: ' + err.message, 'err');
+      }
+    }
+
+    function renderSubExport(container) {
+      const prefs = activeAlbum.playback_prefs || {};
+      container.innerHTML = `
+        <div class="st-card" style="margin-bottom:14px">
+          <div class="st-card-head"><h3><i class="ph ph-package" style="color:#38BDF8"></i> Exportación de Paquete ZIP (Streaming en Disco)</h3></div>
+          <div class="alb-form-grid" style="margin-bottom:10px">
+            <div class="field"><label class="label">Formato de pistas</label>
+              <select id="albExpFmt">
+                <option value="original" selected>Originales / Masters disponibles (sin recompresión)</option>
+                <option value="mp3">MP3 (320 kbps)</option>
+                <option value="wav">WAV PCM</option>
+                <option value="flac">FLAC</option>
+              </select>
+            </div>
+            <div class="field"><label class="label">Versión fuente</label>
+              <select id="albExpSrc">
+                <option value="masters_or_original" selected>Priorizar Masters existentes</option>
+                <option value="originals_only">Solo Originales sin masterizar</option>
+              </select>
+            </div>
+          </div>
+          <div style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:12px;font-size:12px;color:#CBD5E1">
+            <label><input type="checkbox" id="expAudio" checked> Canciones numeradas (01 - Título)</label>
+            <label><input type="checkbox" id="expCover" checked> Portada y contraportada</label>
+            <label><input type="checkbox" id="expLyrics" checked> Letras (.txt)</label>
+            <label><input type="checkbox" id="expMeta" checked> Metadatos y tracklist</label>
+            <label><input type="checkbox" id="expCredits" checked> Créditos</label>
+            <label><input type="checkbox" id="expReport" checked> Informe técnico Hi-Fi</label>
+            <label><input type="checkbox" id="expM3u" checked> Playlist M3U8</label>
+          </div>
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+            <button type="button" class="btn-main" id="albExportBtn" onclick="window.RodrixAlbumStudio.runExportZip()"><i class="ph ph-file-zip"></i> Generar y descargar ZIP</button>
+            <span id="albExportStatus" style="font-size:12px;color:#94A3B8"></span>
+          </div>
+        </div>
+
+        <div class="st-card">
+          <div class="st-card-head"><h3><i class="ph ph-waveform" style="color:#A78BFA"></i> Transiciones y Reproducción del Álbum</h3></div>
+          <div class="alb-form-grid" style="margin-bottom:10px">
+            <div class="field"><label class="label">Pausa entre canciones (segundos)</label><input type="number" id="albGapSec" min="0" max="5" step="0.5" value="${prefs.gap_seconds ?? 1}"></div>
+            <div class="field"><label class="label">Repetir álbum al finalizar</label>
+              <select id="albRepeat"><option value="false" ${!prefs.repeat_album ? 'selected' : ''}>Desactivado</option><option value="true" ${prefs.repeat_album ? 'selected' : ''}>Repetir álbum</option></select>
+            </div>
+          </div>
+          <button type="button" class="btn-sec" onclick="window.RodrixAlbumStudio.savePlaybackPrefs()"><i class="ph ph-floppy-disk"></i> Guardar preferencias de reproducción</button>
+          <p style="font-size:11px;color:#64748B;margin:8px 0 0">En Android APK 2.1.0 (Media3), la reproducción continua ordenada y repetición están soportadas nativamente; el crossfade en vivo entre pistas requiere procesamiento continuo web/masterizado.</p>
+        </div>
+      `;
+    }
+
+    async function savePlaybackPrefs() {
+      try {
+        const res = await apiJson(`/api/albums/${encodeURIComponent(selectedAlbumId)}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            playback_prefs: {
+              gap_seconds: parseFloat(byId('albGapSec')?.value || '1'),
+              repeat_album: byId('albRepeat')?.value === 'true',
+            },
+          }),
+        });
+        activeAlbum = res.album;
+        toast('Preferencias de reproducción guardadas.', 'ok');
+      } catch (err) {
+        toast('Error guardando preferencias: ' + err.message, 'err');
+      }
+    }
+
+    async function runExportZip() {
+      const btn = byId('albExportBtn');
+      const stEl = byId('albExportStatus');
+      if (btn) btn.disabled = true;
+      if (stEl) stEl.textContent = 'Empaquetando álbum en disco...';
+      try {
+        const res = await apiJson(`/api/albums/${encodeURIComponent(selectedAlbumId)}/export`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            format_mode: byId('albExpFmt')?.value || 'original',
+            source_version: byId('albExpSrc')?.value || 'masters_or_original',
+            include_audio: Boolean(byId('expAudio')?.checked),
+            include_cover: Boolean(byId('expCover')?.checked),
+            include_back_cover: Boolean(byId('expCover')?.checked),
+            include_lyrics: Boolean(byId('expLyrics')?.checked),
+            include_metadata: Boolean(byId('expMeta')?.checked),
+            include_credits: Boolean(byId('expCredits')?.checked),
+            include_quality_report: Boolean(byId('expReport')?.checked),
+            include_m3u8: Boolean(byId('expM3u')?.checked),
+          }),
+        });
+        const eid = res.job?.export_id;
+        const tmr = setInterval(async () => {
+          try {
+            const st = await apiJson(`/api/albums/exports/${encodeURIComponent(eid)}`);
+            const j = st.job;
+            if (stEl) stEl.textContent = `${j.status} (${j.progress_pct}%)`;
+            if (j.status === 'completed') {
+              clearInterval(tmr);
+              if (btn) btn.disabled = false;
+              if (stEl) stEl.innerHTML = `<a class="st-pill emerald" href="${escHtml(j.download_url)}" download><i class="ph ph-download-simple"></i> Descargar ${escHtml(j.output_filename)} (${fmtBytes(j.output_size_bytes)})</a>`;
+              toast('Paquete ZIP listo para descargar.', 'ok');
+            } else if (j.status === 'failed') {
+              clearInterval(tmr);
+              if (btn) btn.disabled = false;
+              if (stEl) stEl.textContent = `Error: ${j.error_msg}`;
+              toast('Error en exportación ZIP: ' + j.error_msg, 'err');
+            }
+          } catch (_) {}
+        }, 1200);
+      } catch (err) {
+        if (btn) btn.disabled = false;
+        toast('Error iniciando exportación: ' + err.message, 'err');
+      }
+    }
+
+    async function duplicateCurrent() {
+      if (!selectedAlbumId) return;
+      try {
+        const res = await apiJson(`/api/albums/${encodeURIComponent(selectedAlbumId)}/duplicate`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        selectedAlbumId = res.album.album_id;
+        toast('Proyecto duplicado.', 'ok');
+        await load();
+      } catch (err) {
+        toast('Error duplicando proyecto: ' + err.message, 'err');
+      }
+    }
+
+    async function deleteCurrent() {
+      if (!selectedAlbumId) return;
+      const ok = window.AppDialog
+        ? await window.AppDialog.confirm('¿Eliminar este proyecto de álbum?\n\nTus canciones originales en la Biblioteca y tus ediciones ya publicadas en Mi Discografía permanecerán intactas.', { title: 'Eliminar proyecto de álbum', type: 'warning', confirmText: 'Eliminar proyecto', cancelText: 'Cancelar' })
+        : confirm('¿Eliminar proyecto de álbum? Las canciones originales no se borran.');
+      if (!ok) return;
+      try {
+        await apiJson(`/api/albums/${encodeURIComponent(selectedAlbumId)}`, { method: 'DELETE' });
+        selectedAlbumId = '';
+        activeAlbum = null;
+        toast('Proyecto eliminado (canciones preservadas).', 'info');
+        await load();
+      } catch (err) {
+        toast('Error eliminando proyecto: ' + err.message, 'err');
+      }
+    }
+
+    async function publishCurrent() {
+      if (!activeAlbum) return;
+      const editionType = prompt('Tipo de edición interna (original / remastered / acoustic / anniversary / instrumental / special):', 'original');
+      if (editionType === null) return;
+      const editionLabel = prompt('Etiqueta visible de la edición (ej: Edición original, Remaster 2026):', editionType === 'original' ? 'Edición original' : '');
+      try {
+        const res = await apiJson(`/api/albums/${encodeURIComponent(selectedAlbumId)}/publish`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ edition_type: editionType.trim() || 'original', edition_label: (editionLabel || '').trim() }),
+        });
+        toast(`Publicado internamente en Mi Discografía (${res.edition.edition_label}).`, 'ok');
+        window.showView('discography');
+        window.RodrixDiscography?.openDetail(res.edition.edition_id);
+      } catch (err) {
+        toast('Error publicando en Mi Discografía: ' + err.message, 'err');
+      }
+    }
+
+    function playFullAlbum() {
+      if (!activeAlbum || !(activeAlbum.tracks || []).length) {
+        toast('Agregá pistas al álbum primero.', 'info');
+        return;
+      }
+      playTrackListViaGlobal(activeAlbum.tracks, 0, activeAlbum.title);
+    }
+
+    function playTrackAt(idx) {
+      if (!activeAlbum) return;
+      playTrackListViaGlobal(activeAlbum.tracks || [], idx, activeAlbum.title);
+    }
+
+    return {
+      load,
+      selectAlbum,
+      setSubtab,
+      openCreateModal,
+      addTrackToCurrentOrPrompt,
+      openTrackPicker,
+      confirmPickerSelection,
+      onDragStart,
+      onDrop,
+      moveTrack,
+      changeTrackAsset,
+      removeTrack,
+      saveMetadata,
+      generateTemplateCover,
+      uploadCover,
+      analyzeAlbum,
+      setTrackGain,
+      runAlbumMastering,
+      savePlaybackPrefs,
+      runExportZip,
+      duplicateCurrent,
+      deleteCurrent,
+      publishCurrent,
+      playFullAlbum,
+      playTrackAt,
+    };
+  })();
+
+  // ========================================================================
+  // 4. MI DISCOGRAFÍA — CATÁLOGO, PERFILES ARTÍSTICOS Y EDICIONES INMUTABLES
+  // ========================================================================
+  window.RodrixDiscography = (function () {
+    let editions = [];
+    let artists = [];
+    let stats = null;
+    let viewMode = 'grid';
+    let detailData = null;
+    let filters = { release_type: 'all', q: '', sort: 'newest', genre: '', status: 'all' };
+
+    async function load() {
+      const qs = new URLSearchParams();
+      if (filters.release_type && filters.release_type !== 'all') qs.set('release_type', filters.release_type);
+      if (filters.q) qs.set('q', filters.q);
+      if (filters.sort) qs.set('sort', filters.sort);
+      if (filters.genre) qs.set('genre', filters.genre);
+      if (filters.status && filters.status !== 'all') qs.set('status', filters.status);
+
+      const [edRes, stRes, artRes] = await Promise.all([
+        apiJson('/api/discography?' + qs.toString()).catch(() => ({ editions: [] })),
+        apiJson('/api/discography/stats').catch(() => ({ stats: {} })),
+        apiJson('/api/artists').catch(() => ({ artists: [] })),
+      ]);
+      editions = edRes.editions || [];
+      stats = stRes.stats || {};
+      artists = artRes.artists || [];
+      render();
+    }
+
+    function setFilter(key, val) {
+      filters[key] = val;
+      load();
+    }
+
+    function setViewMode(mode) {
+      viewMode = mode === 'list' ? 'list' : 'grid';
+      render();
+    }
+
+    function render() {
+      const root = byId('discoBody');
+      if (!root) return;
+      if (detailData) {
+        renderDetail(root, detailData);
+        return;
+      }
+      const st = stats || {};
+      root.innerHTML = `
+        <div class="st-grid-kpi" style="margin-bottom:14px">
+          <div class="st-kpi-card"><span class="st-kpi-label">Canciones</span><span class="st-kpi-val">${st.songs_count ?? 0}</span></div>
+          <div class="st-kpi-card"><span class="st-kpi-label">Álbumes / EPs / Singles</span><span class="st-kpi-val">${st.albums_count ?? 0} / ${st.eps_count ?? 0} / ${st.singles_count ?? 0}</span></div>
+          <div class="st-kpi-card"><span class="st-kpi-label">Duración catálogo</span><span class="st-kpi-val">${fmtDur(st.total_discography_duration_sec)}</span></div>
+          <div class="st-kpi-card"><span class="st-kpi-label">Masters / WAV</span><span class="st-kpi-val">${st.masters_count ?? 0} / ${st.wav_files_count ?? 0}</span></div>
+          <div class="st-kpi-card"><span class="st-kpi-label">Orig. Comprimidos / Lossless</span><span class="st-kpi-val">${st.compressed_originals_count ?? 0} / ${st.verified_lossless_count ?? 0}</span></div>
+          <div class="st-kpi-card"><span class="st-kpi-label">Espacio registrado</span><span class="st-kpi-val" style="font-size:20px">${fmtBytes(st.tracked_storage_bytes)}</span></div>
+        </div>
+
+        <!-- Perfiles Artísticos Privados -->
+        <div class="st-card" style="margin-bottom:14px">
+          <div class="st-card-head">
+            <h3><i class="ph ph-user-circle" style="color:#A78BFA"></i> Perfiles Artísticos Privados (${artists.length})</h3>
+            <button type="button" class="btn-sec" style="font-size:12px;padding:6px 11px" onclick="window.RodrixDiscography.createArtistPrompt()"><i class="ph ph-plus"></i> Nuevo perfil artístico</button>
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap">
+            ${artists.length ? artists.map((ar) => `
+              <div class="st-list-row" style="margin-bottom:0;flex:0 1 280px">
+                <div class="st-row-left">
+                  <div class="st-thumb">${ar.photo_url ? `<img src="${escHtml(ar.photo_url)}" alt="">` : '<i class="ph ph-microphone-stage"></i>'}</div>
+                  <div style="min-width:0">
+                    <div class="st-row-title">${escHtml(ar.artist_name)}</div>
+                    <div class="st-row-meta">${escHtml(ar.genres || 'Sin género')} ${ar.country ? '• ' + escHtml(ar.country) : ''} • Privado</div>
+                  </div>
+                </div>
+                <button type="button" class="btn-sec" style="padding:4px 7px;font-size:11px;color:#FDA4AF" onclick="window.RodrixDiscography.deleteArtist('${escHtml(ar.artist_id)}')"><i class="ph ph-trash"></i></button>
+              </div>`).join('') : '<span style="font-size:12px;color:#94A3B8">Creá uno o varios perfiles artísticos privados para asociarlos a tus álbumes y discografía.</span>'}
+          </div>
+        </div>
+
+        <!-- Filtros y búsqueda de Mi Discografía -->
+        <div class="disco-toolbar">
+          <input type="text" placeholder="Buscar producción, artista o edición..." value="${escHtml(filters.q)}" oninput="window.RodrixDiscography.setFilter('q', this.value)">
+          <select onchange="window.RodrixDiscography.setFilter('release_type', this.value)">
+            ${[['all','Todos los tipos'],['album','Álbumes'],['single','Singles'],['ep','EP'],['compilation','Recopilaciones'],['live','En vivo'],['special_edition','Ediciones especiales']].map(([v,l]) => `<option value="${v}" ${filters.release_type === v ? 'selected' : ''}>${l}</option>`).join('')}
+          </select>
+          <select onchange="window.RodrixDiscography.setFilter('status', this.value)">
+            <option value="all" ${filters.status === 'all' ? 'selected' : ''}>Todos los estados</option>
+            <option value="published" ${filters.status === 'published' ? 'selected' : ''}>Publicados</option>
+            <option value="archived" ${filters.status === 'archived' ? 'selected' : ''}>Archivados</option>
+          </select>
+          <select onchange="window.RodrixDiscography.setFilter('sort', this.value)">
+            <option value="newest" ${filters.sort === 'newest' ? 'selected' : ''}>Más recientes</option>
+            <option value="oldest" ${filters.sort === 'oldest' ? 'selected' : ''}>Más antiguos</option>
+            <option value="alpha" ${filters.sort === 'alpha' ? 'selected' : ''}>Alfabético</option>
+            <option value="release_date" ${filters.sort === 'release_date' ? 'selected' : ''}>Fecha lanzamiento</option>
+            <option value="duration" ${filters.sort === 'duration' ? 'selected' : ''}>Duración</option>
+            <option value="tracks" ${filters.sort === 'tracks' ? 'selected' : ''}>Cantidad de canciones</option>
+          </select>
+          <button type="button" class="btn-sec" style="padding:8px 10px" onclick="window.RodrixDiscography.setViewMode('${viewMode === 'grid' ? 'list' : 'grid'}')">
+            <i class="ph ${viewMode === 'grid' ? 'ph-list' : 'ph-squares-four'}"></i>
+          </button>
+        </div>
+
+        ${editions.length ? (viewMode === 'grid' ? `
+          <div class="disco-grid">
+            ${editions.map((e) => `
+              <div class="disco-card" onclick="window.RodrixDiscography.openDetail('${escHtml(e.edition_id)}')">
+                <div class="disco-cover-box">${e.cover_url ? `<img src="${escHtml(e.cover_url)}" alt="${escHtml(e.title)}" loading="lazy">` : '<i class="ph ph-vinyl-record" style="font-size:48px;color:#818CF8"></i>'}</div>
+                <div class="disco-card-body">
+                  <div class="st-row-title">${escHtml(e.title)}</div>
+                  <div class="st-row-meta">${escHtml(e.primary_artist || 'Artista')} • ${e.year || ''}</div>
+                  <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:4px">
+                    <span class="st-pill indigo">${escHtml(e.release_type.toUpperCase())}</span>
+                    <span class="st-pill">${escHtml(e.edition_label)}</span>
+                  </div>
+                  <div class="st-row-meta" style="margin-top:3px">${e.track_count} pistas • ${fmtDur(e.total_duration_sec)} • ${escHtml(e.status)}</div>
+                </div>
+              </div>`).join('')}
+          </div>` : `
+          <div class="st-card">
+            ${editions.map((e) => `
+              <div class="st-list-row" style="cursor:pointer" onclick="window.RodrixDiscography.openDetail('${escHtml(e.edition_id)}')">
+                <div class="st-row-left">
+                  <div class="st-thumb">${e.cover_url ? `<img src="${escHtml(e.cover_url)}" alt="">` : '<i class="ph ph-vinyl-record"></i>'}</div>
+                  <div style="min-width:0">
+                    <div class="st-row-title">${escHtml(e.title)} <span class="st-pill" style="margin-left:5px">${escHtml(e.edition_label)}</span></div>
+                    <div class="st-row-meta">${escHtml(e.primary_artist || 'Artista')} • ${escHtml(e.release_type)} • ${e.year || ''} • ${e.track_count} pistas • ${fmtDur(e.total_duration_sec)} • ${escHtml(e.quality_summary)}</div>
+                  </div>
+                </div>
+                <span class="st-pill ${e.status === 'published' ? 'emerald' : 'amber'}">${escHtml(e.status)}</span>
+              </div>`).join('')}
+          </div>`) : `
+          <div class="st-card" style="text-align:center;padding:32px 16px">
+            <i class="ph ph-vinyl-record" style="font-size:42px;color:#A78BFA"></i>
+            <h3 style="margin:8px 0 6px;color:#F8FAFC">Tu discografía interna está lista</h3>
+            <p style="font-size:12.5px;color:#94A3B8;max-width:460px;margin:0 auto 14px">Publicá un álbum, EP o single terminado desde <strong>Album Studio</strong> para crear ediciones inmutables con portada, créditos y reproducción ordenada.</p>
+            <button type="button" class="btn-main" onclick="showView('albums')"><i class="ph ph-disc"></i> Ir a Album Studio</button>
+          </div>`}
+      `;
+    }
+
+    async function openDetail(editionId) {
+      try {
+        detailData = await apiJson(`/api/discography/${encodeURIComponent(editionId)}`);
+        render();
+      } catch (err) {
+        toast('Error abriendo producción: ' + err.message, 'err');
+      }
+    }
+
+    function closeDetail() {
+      detailData = null;
+      render();
+    }
+
+    function renderDetail(root, data) {
+      const ed = data.edition;
+      const snap = ed.snapshot || {};
+      const tracks = snap.tracks || [];
+      const siblings = data.related_editions || [];
+
+      root.innerHTML = `
+        <div style="margin-bottom:12px">
+          <button type="button" class="btn-sec" onclick="window.RodrixDiscography.closeDetail()"><i class="ph ph-arrow-left"></i> Volver al catálogo</button>
+        </div>
+        <div class="st-card" style="margin-bottom:14px">
+          <div class="disco-detail-hero">
+            <div class="disco-detail-cover">${ed.cover_url ? `<img src="${escHtml(ed.cover_url)}" alt="">` : '<i class="ph ph-vinyl-record" style="font-size:64px;color:#818CF8"></i>'}</div>
+            <div style="flex:1;min-width:240px">
+              <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">
+                <span class="st-pill indigo">${escHtml(ed.release_type.toUpperCase())}</span>
+                <span class="st-pill emerald">${escHtml(ed.edition_label)} (v${ed.version_number})</span>
+                <span class="st-pill">${escHtml(ed.status)}</span>
+              </div>
+              <h2 style="margin:0;font-size:24px;color:#F8FAFC">${escHtml(ed.title)}</h2>
+              <div style="font-size:13.5px;color:#CBD5E1;margin-top:4px">${escHtml(ed.primary_artist || 'Artista')} • ${ed.year || ''} ${ed.genre ? '• ' + escHtml(ed.genre) : ''} • ${tracks.length} canciones • ${fmtDur(ed.total_duration_sec)}</div>
+              ${snap.description ? `<p style="font-size:12.5px;color:#94A3B8;margin:8px 0 0">${escHtml(snap.description)}</p>` : ''}
+              <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:12px">
+                <button type="button" class="btn-main" style="padding:8px 14px;font-size:12.5px" onclick="window.RodrixDiscography.playEdition(0)"><i class="ph ph-play"></i> Reproducir álbum</button>
+                <button type="button" class="btn-sec" style="padding:8px 12px;font-size:12px" onclick="window.RodrixDiscography.exportEditionZip('${escHtml(ed.edition_id)}')"><i class="ph ph-file-zip"></i> Descargar álbum (ZIP)</button>
+                ${ed.cover_url ? `<a class="btn-sec" style="padding:8px 12px;font-size:12px" href="${escHtml(ed.cover_url)}" download="${escHtml(ed.title)}_cover.jpg"><i class="ph ph-image"></i> Descargar portada</a>` : ''}
+                <button type="button" class="btn-sec" style="padding:8px 12px;font-size:12px" onclick="window.RodrixDiscography.openInStudio('${escHtml(ed.edition_id)}', false)"><i class="ph ph-disc"></i> Abrir en Album Studio</button>
+                <button type="button" class="btn-sec" style="padding:8px 12px;font-size:12px" onclick="window.RodrixDiscography.openInStudio('${escHtml(ed.edition_id)}', true)"><i class="ph ph-git-branch"></i> Crear nueva edición</button>
+                <button type="button" class="btn-sec" style="padding:8px 11px;font-size:12px" onclick="window.RodrixDiscography.toggleArchive('${escHtml(ed.edition_id)}', '${ed.status === 'archived' ? 'published' : 'archived'}')">${ed.status === 'archived' ? 'Restaurar' : 'Archivar'}</button>
+                <button type="button" class="btn-sec" style="padding:8px 11px;font-size:12px;color:#FDA4AF" onclick="window.RodrixDiscography.deleteEdition('${escHtml(ed.edition_id)}')"><i class="ph ph-trash"></i> Eliminar publicación</button>
+              </div>
+            </div>
+          </div>
+
+          ${siblings.length > 1 ? `
+          <div style="margin-bottom:12px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+            <span style="font-size:11.5px;color:#94A3B8;font-weight:700">Ediciones de esta producción:</span>
+            ${siblings.map((s) => `<button type="button" class="st-pill ${s.edition_id === ed.edition_id ? 'indigo' : ''}" style="cursor:pointer" onclick="window.RodrixDiscography.openDetail('${escHtml(s.edition_id)}')">v${s.version_number} • ${escHtml(s.edition_label)}</button>`).join('')}
+          </div>` : ''}
+
+          <h3 style="font-size:14px;color:#E2E8F0;margin:10px 0">Lista de canciones (instantánea inmutable de esta edición)</h3>
+          ${tracks.map((t, idx) => `
+            <div class="st-list-row">
+              <div class="st-row-left">
+                <span class="st-pill indigo">${t.track_number}</span>
+                <div style="min-width:0">
+                  <div class="st-row-title">${escHtml(t.title)}</div>
+                  <div class="st-row-meta">${fmtDur(t.duration_sec)} • ${escHtml(t.version_label || 'Original')} • ${escHtml(t.quality_label || '')}${t.integrated_lufs !== null && t.integrated_lufs !== undefined ? ' • ' + t.integrated_lufs + ' LUFS' : ''}</div>
+                </div>
+              </div>
+              <div style="display:flex;gap:5px;flex-wrap:wrap">
+                <button type="button" class="btn-sec" style="padding:5px 8px;font-size:11px" onclick="window.RodrixDiscography.playEdition(${idx})"><i class="ph ph-play"></i></button>
+                <button type="button" class="btn-sec" style="padding:5px 8px;font-size:11px" title="Favorito" onclick="window.RodrixMusicExperience?.toggleFavorite?.('${escHtml(t.track_id)}')"><i class="ph ph-heart"></i></button>
+                ${t.lyrics ? `<button type="button" class="btn-sec" style="padding:5px 8px;font-size:11px" onclick="window.RodrixDiscography.showLyrics(${idx})"><i class="ph ph-note-pencil"></i> Letra</button>` : ''}
+              </div>
+            </div>`).join('')}
+
+          <details class="adv" style="margin-top:12px">
+            <summary><i class="ph ph-info"></i> Créditos e información técnica de la edición</summary>
+            <div class="adv-body" style="font-size:12px;color:#CBD5E1;line-height:1.6">
+              <div><strong>Productor:</strong> ${escHtml(snap.producer || 'No especificado')} • <strong>Compositor:</strong> ${escHtml(snap.composer || 'No especificado')} • <strong>Letras:</strong> ${escHtml(snap.lyricist || 'No especificado')}</div>
+              <div><strong>Sello:</strong> ${escHtml(snap.record_label || 'Independiente')} • <strong>Calidad:</strong> ${escHtml(ed.quality_summary)}</div>
+              ${snap.isrc ? `<div><strong>ISRC:</strong> ${escHtml(snap.isrc)}</div>` : ''}
+              ${snap.upc ? `<div><strong>UPC:</strong> ${escHtml(snap.upc)}</div>` : ''}
+              ${snap.rights_credits ? `<div style="margin-top:6px">${escHtml(snap.rights_credits)}</div>` : ''}
+            </div>
+          </details>
+        </div>
+      `;
+    }
+
+    function playEdition(startIdx = 0) {
+      const tracks = detailData?.edition?.snapshot?.tracks || [];
+      playTrackListViaGlobal(tracks, startIdx, detailData?.edition?.title || 'Producción');
+    }
+
+    function showLyrics(idx) {
+      const tr = (detailData?.edition?.snapshot?.tracks || [])[idx];
+      if (!tr || !tr.lyrics) return;
+      if (window.AppDialog) {
+        window.AppDialog.alert(tr.lyrics, { title: `Letra — ${tr.title}`, type: 'info', icon: 'ph-note-pencil' });
+      } else {
+        alert(tr.lyrics);
+      }
+    }
+
+    async function exportEditionZip(editionId) {
+      toast('Preparando paquete ZIP de la edición...', 'info');
+      try {
+        const res = await apiJson(`/api/discography/${encodeURIComponent(editionId)}/export`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ format_mode: 'original', wait: true }),
+        });
+        if (res.job?.download_url) {
+          window.location.href = res.job.download_url;
+          toast('Descarga ZIP iniciada.', 'ok');
+        }
+      } catch (err) {
+        toast('Error exportando edición: ' + err.message, 'err');
+      }
+    }
+
+    async function openInStudio(editionId, asNewEdition = false) {
+      try {
+        const res = await apiJson(`/api/discography/${encodeURIComponent(editionId)}/open-in-studio`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ as_new_edition: asNewEdition }),
+        });
+        toast(asNewEdition ? 'Copia creada en Album Studio para nueva edición (edición previa inmutable).' : 'Proyecto abierto en Album Studio.', 'ok');
+        window.showView('albums');
+        await window.RodrixAlbumStudio.load();
+        if (res.album?.album_id) window.RodrixAlbumStudio.selectAlbum(res.album.album_id);
+      } catch (err) {
+        toast('Error abriendo en Album Studio: ' + err.message, 'err');
+      }
+    }
+
+    async function toggleArchive(editionId, status) {
+      try {
+        await apiJson(`/api/discography/${encodeURIComponent(editionId)}/status`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status }),
+        });
+        toast(status === 'archived' ? 'Producción archivada.' : 'Producción restaurada.', 'info');
+        await openDetail(editionId);
+      } catch (err) {
+        toast('Error cambiando estado: ' + err.message, 'err');
+      }
+    }
+
+    async function deleteEdition(editionId) {
+      const ok = window.AppDialog
+        ? await window.AppDialog.confirm('¿Eliminar esta publicación interna de Mi Discografía?\n\nTus canciones originales y archivos de audio NO se eliminarán.', { title: 'Confirmar eliminación de publicación', type: 'warning', confirmText: 'Eliminar publicación', cancelText: 'Cancelar' })
+        : confirm('¿Eliminar publicación interna? Las canciones originales se preservan.');
+      if (!ok) return;
+      try {
+        await apiJson(`/api/discography/${encodeURIComponent(editionId)}`, { method: 'DELETE' });
+        detailData = null;
+        toast('Publicación eliminada (canciones originales preservadas).', 'info');
+        await load();
+      } catch (err) {
+        toast('Error eliminando publicación: ' + err.message, 'err');
+      }
+    }
+
+    async function createArtistPrompt() {
+      const name = prompt('Nombre artístico del perfil privado:');
+      if (!name || !name.trim()) return;
+      const genres = prompt('Géneros musicales principales (opcional):', '') || '';
+      const bio = prompt('Biografía breve (opcional):', '') || '';
+      try {
+        await apiJson('/api/artists', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ artist_name: name.trim(), genres: genres.trim(), bio: bio.trim() }),
+        });
+        toast(`Perfil artístico privado "${name.trim()}" creado.`, 'ok');
+        await load();
+      } catch (err) {
+        toast('Error creando perfil artístico: ' + err.message, 'err');
+      }
+    }
+
+    async function deleteArtist(artistId) {
+      if (!confirm('¿Eliminar este perfil artístico privado?')) return;
+      try {
+        await apiJson(`/api/artists/${encodeURIComponent(artistId)}`, { method: 'DELETE' });
+        toast('Perfil artístico eliminado.', 'info');
+        await load();
+      } catch (err) {
+        toast('Error eliminando perfil: ' + err.message, 'err');
+      }
+    }
+
+    return {
+      load,
+      setFilter,
+      setViewMode,
+      openDetail,
+      closeDetail,
+      playEdition,
+      showLyrics,
+      exportEditionZip,
+      openInStudio,
+      toggleArchive,
+      deleteEdition,
+      createArtistPrompt,
+      deleteArtist,
+    };
+  })();
+
+  // ========================================================================
+  // 5. CONECTORES DE NAVEGACIÓN INTEGRADA (FLUJO DE PRODUCCIÓN STUDIO 3.0)
+  // ========================================================================
+  window.RodrixStudioNav = {
+    openVirtualStudio() {
+      if (typeof window.showView === 'function') window.showView('crear');
+      setTimeout(() => {
+        const el = byId('studioEquipmentSection') || document.querySelector('.studio-virtual-wrap, #guitarSelect, #advanced');
+        if (el) {
+          if (el.tagName === 'DETAILS') el.open = true;
+          try { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (_) {}
+        }
+      }, 150);
+    },
+    openChordAssistant() {
+      if (typeof window.showView === 'function') window.showView('crear');
+      setTimeout(() => {
+        const el = byId('chordAssistantDetails') || document.querySelector('[id*="chord" i]');
+        if (el) {
+          if (el.tagName === 'DETAILS') el.open = true;
+          try { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (_) {}
+        }
+      }, 150);
+    },
+    openMusicExperience(subtab = 'all') {
+      if (typeof window.showView === 'function') window.showView('libreria');
+      setTimeout(() => {
+        if (window.RodrixMusicExperience && typeof window.RodrixMusicExperience.setSubtab === 'function') {
+          window.RodrixMusicExperience.setSubtab(subtab);
+        }
+      }, 220);
+    },
+    openInHiFi(trackId) {
+      if (typeof window.showView === 'function') window.showView('hifi');
+      if (window.RodrixHiFi) window.RodrixHiFi.load(trackId);
+    },
+    async playTrackById(trackId) {
+      try {
+        const lib = await apiJson('/api/library');
+        const list = Array.isArray(lib) ? lib : (lib.tracks || []);
+        const tr = list.find((t) => String(t.id) === String(trackId));
+        if (tr) playSingleViaGlobal(tr, list);
+      } catch (_) {}
+    },
+  };
+})();
