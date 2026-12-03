@@ -2057,25 +2057,59 @@
   // ========================================================================
   window.RodrixStudioNav = {
     openVirtualStudio() {
-      if (typeof window.showView === 'function') window.showView('crear');
-      setTimeout(() => {
-        const el = byId('studioEquipmentSection') || document.querySelector('.studio-virtual-wrap, #guitarSelect, #advanced');
-        if (el) {
-          if (el.tagName === 'DETAILS') el.open = true;
-          try { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (_) {}
-        }
-      }, 150);
+      this.openCreationPanel(
+        'studioVirtualSelectorsPanel',
+        'nav-virtual-studio'
+      );
     },
     openChordAssistant() {
-      if (typeof window.showView === 'function') window.showView('crear');
-      setTimeout(() => {
-        const el = byId('chordAssistantDetails') || document.querySelector('[id*="chord" i]');
-        if (el) {
-          if (el.tagName === 'DETAILS') el.open = true;
-          try { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (_) {}
-        }
-      }, 150);
+      this.openCreationPanel(
+        'chordDetails',
+        'nav-chords'
+      );
     },
+    openCreationPanel(panelId, navId) {
+      if (typeof window.showView !== 'function') {
+        console.error('Rodrix: showView unavailable');
+        return;
+      }
+
+      window.showView('crear');
+
+      setTimeout(() => {
+        const el = document.getElementById(panelId);
+
+        if (!el) {
+          console.error('Rodrix: panel unavailable', panelId);
+          return;
+        }
+
+        let parent = el;
+
+        while (parent) {
+          if (parent.tagName === 'DETAILS') {
+            parent.open = true;
+          }
+          parent = parent.parentElement;
+        }
+
+        document.querySelectorAll('.nav a').forEach(a => {
+          a.classList.remove('active');
+        });
+
+        const nav = document.getElementById(navId);
+        if (nav) nav.classList.add('active');
+
+        requestAnimationFrame(() => {
+          el.scrollIntoView({
+            behavior: 'smooth',
+            block: 'start',
+            inline: 'nearest'
+          });
+        });
+      }, 250);
+    },
+
     openMusicExperience(subtab = 'all') {
       if (typeof window.showView === 'function') window.showView('libreria');
       setTimeout(() => {
