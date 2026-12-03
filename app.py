@@ -51,6 +51,11 @@ try:
 except ImportError:
     music_experience = None
 
+try:
+    import prompt_studio_engine
+except ImportError:
+    prompt_studio_engine = None
+
 # Cargar variables de entorno en desarrollo local (en Render se inyectan en el entorno del contenedor)
 if not os.environ.get("RENDER"):
     load_dotenv()
@@ -2258,8 +2263,22 @@ _MUSIC_EXP_CLOUD_HYDRATED = False
 _MUSIC_EXP_PENDING_SYNC_TASK = None
 _MUSIC_EXP_PENDING_MIN_DELAY = 60.0
 _MUSIC_EXP_SYNC_LOCK = None
+RODRIX_PRODUCT_NAME = "RODRIX MUSIC CREATOR"
+RODRIX_WEB_VERSION = "2.2.0"
 RODRIX_APK_VERSION_NAME = "2.1.0"
 RODRIX_APK_VERSION_CODE = 3
+
+def get_app_version_info() -> dict:
+    """Fuente centralizada y única de versionado (Web, APK Android, versionCode y Schema)."""
+    apk_path = os.path.join(os.getcwd(), "Rodrix_Music_Creator.apk")
+    return {
+        "product": RODRIX_PRODUCT_NAME,
+        "web_version": RODRIX_WEB_VERSION,
+        "apk_version": RODRIX_APK_VERSION_NAME,
+        "apk_version_code": RODRIX_APK_VERSION_CODE,
+        "apk_available": os.path.exists(apk_path),
+        "persistence_schema_version": getattr(music_experience, "SCHEMA_VERSION", 2) if music_experience is not None else 0,
+    }
 
 async def gdrive_sync_music_experience_to_cloud(force: bool = False):
     """
@@ -7970,9 +7989,12 @@ async def api_health_check():
     drive_state = _get_gdrive_verified_token_state(tok, tokens_after)
     auth_ok = drive_state["drive_permissions_verified"]
 
+    version_info = get_app_version_info()
     return JSONResponse(content={
         "status": "ok",
         "version": "3.0-persistence-hardened",
+        "web_version": RODRIX_WEB_VERSION,
+        "app_version": version_info,
         "sqlite_role": "ephemeral_local_acid_lock_only",
         "canonical_persistence": "google_drive_5tb",
         "env_check": {
@@ -8005,6 +8027,11 @@ async def api_health_check():
             "total_cabinets": 10,
             "zero_cost": True
         },
+        "prompt_studio": {
+            "enabled": prompt_studio_engine is not None,
+            "engine": getattr(prompt_studio_engine, "ENGINE_ID", None) if prompt_studio_engine is not None else None,
+            "zero_cost": True
+        },
         "music_experience": {
             "enabled": MUSIC_EXPERIENCE_STORE is not None,
             "store_ready": bool(
@@ -8018,6 +8045,65 @@ async def api_health_check():
             "apk_version_code": RODRIX_APK_VERSION_CODE
         }
     })
+
+@app.get("/api/version")
+async def api_app_version():
+    """Devuelve información verificable y centralizada de versión sin exponer secretos."""
+    return JSONResponse(
+        content=get_app_version_info(),
+        headers={"Cache-Control": "no-store, no-cache, must-revalidate"},
+    )
+
+# ==============================================================================
+# PROMPT STUDIO — GENERADOR SEMÁNTICO LOCAL DE PROMPT LYRICS Y PROMPT STYLE (0 CRÉDITOS)
+# ==============================================================================
+
+@app.get("/api/prompt-studio/presets")
+async def api_prompt_studio_presets(current_user: str = Depends(get_current_user)):
+    if prompt_studio_engine is None:
+        raise HTTPException(status_code=503, detail="Módulo Prompt Studio no disponible.")
+    return JSONResponse(
+        content={"status": "success", **prompt_studio_engine.get_prompt_studio_presets()},
+        headers={"Cache-Control": "no-store, no-cache, must-revalidate"},
+    )
+
+@app.post("/api/prompt-studio/lyrics")
+async def api_prompt_studio_generate_lyrics(request: Request, current_user: str = Depends(get_current_user)):
+    if prompt_studio_engine is None:
+        raise HTTPException(status_code=503, detail="Módulo Prompt Studio no disponible.")
+    try:
+        data = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Payload JSON inválido.")
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=400, detail="Payload inválido.")
+    try:
+        result = prompt_studio_engine.generate_lyrics_prompt(data)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return JSONResponse(
+        content={"status": "success", **result},
+        headers={"Cache-Control": "no-store, no-cache, must-revalidate"},
+    )
+
+@app.post("/api/prompt-studio/style")
+async def api_prompt_studio_generate_style(request: Request, current_user: str = Depends(get_current_user)):
+    if prompt_studio_engine is None:
+        raise HTTPException(status_code=503, detail="Módulo Prompt Studio no disponible.")
+    try:
+        data = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Payload JSON inválido.")
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=400, detail="Payload inválido.")
+    try:
+        result = prompt_studio_engine.generate_style_prompt(data)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return JSONResponse(
+        content={"status": "success", **result},
+        headers={"Cache-Control": "no-store, no-cache, must-revalidate"},
+    )
 
 @app.get("/api/gdrive/status")
 async def api_gdrive_status(current_user: str = Depends(get_current_user)):

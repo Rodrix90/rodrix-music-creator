@@ -3675,6 +3675,196 @@ html, body {
   }
 }
 
+/* ==========================================================================
+   RODRIX MUSIC CREATOR 2.2.0 — PROMPT STUDIO (LYRICS & STYLE) + PERFIL VERSION
+   ========================================================================== */
+.ps-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 6px;
+  background: rgba(15, 23, 42, 0.7);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  margin-bottom: 14px;
+}
+#view-prompt input[type="number"] {
+  width: 100%;
+  background: #0D0E17;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--text);
+  padding: 10px 12px;
+  font-size: 13px;
+  font-family: inherit;
+  outline: none;
+  box-sizing: border-box;
+  transition: border-color .15s, box-shadow .15s;
+}
+#view-prompt input[type="number"]:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.2);
+}
+.ps-tab-btn {
+  min-height: 44px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+.ps-tab-btn:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.04);
+}
+.ps-tab-btn.active {
+  background: linear-gradient(135deg, rgba(99, 102, 241, 0.28), rgba(124, 58, 237, 0.24));
+  border-color: rgba(129, 140, 248, 0.55);
+  color: #fff;
+  box-shadow: 0 4px 14px rgba(79, 70, 229, 0.22);
+}
+.ps-presets-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.ps-preset-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 11px;
+  min-height: 34px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(255, 255, 255, 0.03);
+  color: #CBD5E1;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+.ps-preset-chip:hover {
+  border-color: rgba(129, 140, 248, 0.55);
+  background: rgba(99, 102, 241, 0.14);
+  color: #fff;
+}
+.ps-preset-chip.active {
+  border-color: #818CF8;
+  background: rgba(99, 102, 241, 0.26);
+  color: #fff;
+}
+.ps-output-card {
+  margin-top: 14px;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(129, 140, 248, 0.35);
+  background: linear-gradient(180deg, rgba(99, 102, 241, 0.08), rgba(15, 23, 42, 0.65));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ps-output-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ps-output-textarea {
+  width: 100%;
+  min-height: 128px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(9, 11, 20, 0.72);
+  color: #F8FAFC;
+  padding: 12px;
+  font-size: 13px;
+  line-height: 1.55;
+  resize: vertical;
+  font-family: inherit;
+}
+.ps-output-textarea:focus {
+  outline: none;
+  border-color: #818CF8;
+  box-shadow: 0 0 0 2px rgba(129, 140, 248, 0.2);
+}
+.ps-btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.ps-btn-row .btn-main,
+.ps-btn-row .btn-sec {
+  min-height: 40px;
+  font-size: 12.5px;
+  padding: 0 14px;
+  border-radius: 9px;
+}
+.ps-btn-use {
+  background: linear-gradient(135deg, #10B981, #059669) !important;
+  border-color: rgba(52, 211, 153, 0.45) !important;
+  color: #fff !important;
+  font-weight: 700 !important;
+}
+.ps-btn-copied {
+  border-color: rgba(52, 211, 153, 0.65) !important;
+  background: rgba(16, 185, 129, 0.18) !important;
+  color: #6EE7B7 !important;
+}
+.ps-grid3 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+}
+.ps-engine-note {
+  font-size: 11px;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.profile-version-box {
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  text-align: center;
+}
+.profile-version-title {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.7px;
+  color: #CBD5E1;
+  text-transform: uppercase;
+}
+.profile-version-line {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.profile-version-line strong {
+  color: #E2E8F0;
+  font-weight: 700;
+}
+@media (max-width: 640px) {
+  .ps-btn-row .btn-main,
+  .ps-btn-row .btn-sec {
+    flex: 1 1 calc(50% - 6px);
+    justify-content: center;
+  }
+}
+
 </style>
 </head>
 <body>
@@ -3706,12 +3896,12 @@ html, body {
 
     <ul class="nav" style="margin-top:10px">
       <li><a href="#" class="active" id="nav-crear"><i class="ph ph-plus-circle"></i><span>Crear canción</span></a></li>
+      <li><a href="#" id="nav-prompt"><i class="ph ph-magic-wand"></i><span>Prompt</span></a></li>
       <li><a href="#" id="nav-partituras"><i class="ph ph-waveform"></i><span>Melodías MIDI & Himnos</span></a></li>
       <li><a href="#" id="nav-vozenoff"><i class="ph ph-microphone-stage"></i><span>Voz en Off / Predicación</span></a></li>
       <li><a href="#" id="nav-libreria"><i class="ph ph-books"></i><span>Librería</span></a></li>
       <li id="nav-users-li" style="display:none"><a href="#" id="nav-usuarios" style="color:#FBBF24"><i class="ph ph-crown" style="color:#FBBF24"></i><span style="color:#FBBF24">👑 Control de Usuarios</span></a></li>
       <li><a href="/download-app" target="_blank" style="color:#34D399"><i class="ph ph-android-logo"></i><span>Descargar APK</span></a></li>
-      <li><a href="#" id="nav-ajustes"><i class="ph ph-sliders-horizontal"></i><span>Ajustes</span></a></li>
       <li><a href="#" id="nav-ayuda"><i class="ph ph-question"></i><span>Ayuda</span></a></li>
     </ul>
     <div class="side-foot">
@@ -4816,46 +5006,10 @@ html, body {
             <label class="check"><input type="checkbox" id="bypass" checked> Anti-Copyright (audio de referencia)</label>
             <label class="check" title="Preserva tono, tempo y timbre originales en grabaciones propias o autorizadas sin modulación artificial."><input type="checkbox" id="chkPreserveOriginalAudio"> Preservar audio original autorizado sin alteración acústica (Recomendado para grabaciones propias)</label>
             <label class="check" title="Evita que la IA rechace la canción si la letra o himno coincide con temas conocidos."><input type="checkbox" id="obfuscate" checked> Anti-Copyright para Letra (Evasión activa contra 'copyrighted material')</label>
-
-            <!-- TARJETA ADMINISTRADOR (SOLO VISIBLE SI ES ADMIN) -->
-            <div id="adminSettingsCard" style="display:none;background:rgba(234,179,8,.1);border:1px solid rgba(234,179,8,.35);border-radius:10px;padding:14px;margin-top:14px">
-              <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px">
-                <div style="display:flex;align-items:center;gap:10px">
-                  <div style="width:36px;height:36px;border-radius:8px;background:rgba(234,179,8,.2);display:grid;place-items:center;color:#FBBF24;font-size:20px;flex-shrink:0">
-                    <i class="ph ph-crown"></i>
-                  </div>
-                  <div>
-                    <div style="font-weight:700;font-size:13px;color:#FDE047">👑 Cuenta Administrador</div>
-                    <div style="font-size:11px;color:var(--muted)">Gestiona los usuarios que acceden con Google y bloquea accesos.</div>
-                  </div>
-                </div>
-                <button type="button" onclick="showView('usuarios')" class="btn-primary" style="background:linear-gradient(135deg,#D97706,#B45309);font-size:12px;font-weight:700;padding:8px 14px">
-                  <i class="ph ph-users-three"></i> 👥 Control de Usuarios
-                </button>
-              </div>
-            </div>
-            <!-- TARJETA CUENTA Y SESIÓN (VISIBLE PARA TODOS LOS USUARIOS) -->
-            <div style="background:#181824;border:1px solid var(--border);border-radius:10px;padding:14px;margin-top:14px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px">
-              <div style="display:flex;align-items:center;gap:10px">
-                <div style="width:36px;height:36px;border-radius:50%;background:linear-gradient(135deg,var(--accent),#7C3AED);display:grid;place-items:center;font-size:14px;font-weight:700;color:#fff;flex-shrink:0" id="settingsUserAvatar">U</div>
-                <div>
-                  <div style="font-weight:700;font-size:13px;color:var(--text)" id="settingsUserName">Mi Cuenta</div>
-                  <div style="font-size:11px;color:var(--muted)" id="settingsUserEmail">usuario@gmail.com</div>
-                </div>
-              </div>
-              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-                <button type="button" id="androidDiagExportBtn" onclick="window.GlobalAudioController && window.GlobalAudioController.exportAndroidDiagnostics()" style="display:none;background:rgba(99,102,241,0.16);border:1px solid rgba(129,140,248,0.38);color:#C7D2FE;padding:8px 13px;border-radius:8px;font-size:12px;font-weight:600;align-items:center;gap:6px;cursor:pointer" title="Exportar reporte sanitizado de diagnóstico de reproducción en segundo plano (sin credenciales ni correos)">
-                  <i class="ph ph-stethoscope" style="font-size:15px"></i> Diagnóstico reproducción
-                </button>
-                <a href="/api/logout" style="background:rgba(239,68,68,0.15);border:1px solid rgba(239,68,68,0.35);color:#F87171;padding:8px 16px;border-radius:8px;text-decoration:none;font-size:12px;font-weight:700;display:inline-flex;align-items:center;gap:6px;transition:.2s">
-                  <i class="ph ph-sign-out" style="font-size:16px"></i> Cerrar sesión
-                </a>
-              </div>
-            </div>
           </div>
         </details>
 
-        <details class="adv" id="mastering">
+        <details class="adv" id="mastering" style="margin-top:8px">
           <summary><i class="ph ph-faders"></i> Masterización profesional (se aplica al descargar)</summary>
           <div class="adv-body">
             <div class="seg" style="flex-wrap:wrap">
@@ -4925,6 +5079,377 @@ html, body {
           </div>
         </details>
       </form>
+      </div>
+
+      <!-- VISTA: PROMPT STUDIO (GENERADOR DE PROMPT LYRICS Y PROMPT STYLE — 0 CRÉDITOS) -->
+      <div id="view-prompt" class="view-panel" style="display:none">
+        <div class="page-head">
+          <div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <h1><i class="ph ph-magic-wand" style="color:#A78BFA"></i> Prompt</h1>
+              <span class="badge" style="background:rgba(99,102,241,0.16);color:#C7D2FE;border-color:rgba(129,140,248,0.4)">Prompt Lyrics &amp; Prompt Style</span>
+            </div>
+            <p style="font-size:12px;color:var(--muted);margin-top:4px">
+              Genera prompts musicales profesionales listos para copiar o enviar a <strong>Crear</strong>. No inicia generaciones ni consume créditos UdioAPI.
+            </p>
+          </div>
+          <span class="badge" id="psEngineBadge" style="background:rgba(16,185,129,0.12);color:#6EE7B7;border-color:rgba(52,211,153,0.3)">
+            <i class="ph ph-cpu"></i> Motor Semántico Local • 0 créditos
+          </span>
+        </div>
+
+        <div class="form-card" style="padding:18px">
+          <div class="ps-tabs" role="tablist" aria-label="Herramientas de Prompt">
+            <button type="button" class="ps-tab-btn active" id="psTabLyrics" role="tab" aria-selected="true" aria-controls="psPanelLyrics" onclick="window.RodrixPromptStudio && window.RodrixPromptStudio.setTab('lyrics')">
+              <i class="ph ph-text-align-left"></i> Prompt Lyrics
+            </button>
+            <button type="button" class="ps-tab-btn" id="psTabStyle" role="tab" aria-selected="false" aria-controls="psPanelStyle" onclick="window.RodrixPromptStudio && window.RodrixPromptStudio.setTab('style')">
+              <i class="ph ph-sliders"></i> Prompt Style
+            </button>
+          </div>
+
+          <!-- HERRAMIENTA 1: PROMPT LYRICS -->
+          <section id="psPanelLyrics" role="tabpanel" aria-labelledby="psTabLyrics">
+            <div class="field">
+              <div class="label">
+                <span>Presets rápidos (editables)</span>
+                <span style="font-size:10.5px;color:var(--muted)">Punto de partida opcional • cualquier temática</span>
+              </div>
+              <div class="ps-presets-wrap" id="psLyricsPresetsBar"></div>
+            </div>
+
+            <div class="field">
+              <label class="label" for="psLyricsDesc">
+                <span>Describe la letra que deseas crear</span>
+                <span style="font-size:10.5px;color:#A78BFA">Basta con esta descripción libre</span>
+              </label>
+              <textarea id="psLyricsDesc" style="min-height:94px" placeholder="Ej: Una canción que contenga Dios, alabanza y adoración, que hable de alabar a Dios y transmita esperanza... (o cualquier temática: amor, superación, historia personal, celebración)"></textarea>
+            </div>
+
+            <details class="adv" id="psLyricsAdv" style="margin-bottom:12px">
+              <summary><i class="ph ph-sliders-horizontal"></i> Opciones complementarias (opcionales)</summary>
+              <div class="adv-body">
+                <div class="ps-grid3">
+                  <div class="field">
+                    <label class="label" for="psLyricsTheme">Tema principal</label>
+                    <input type="text" id="psLyricsTheme" placeholder="Ej: Alabanza, Amor, Superación...">
+                  </div>
+                  <div class="field">
+                    <label class="label" for="psLyricsWords">Palabras obligatorias</label>
+                    <input type="text" id="psLyricsWords" placeholder="Ej: Dios, alabanza, adoración">
+                  </div>
+                  <div class="field">
+                    <label class="label" for="psLyricsLang">Idioma de la canción</label>
+                    <select id="psLyricsLang">
+                      <option value="auto" selected>Automático</option>
+                      <option value="es">Español</option>
+                      <option value="en">Inglés</option>
+                      <option value="pt">Portugués</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="ps-grid3">
+                  <div class="field">
+                    <label class="label" for="psLyricsEmotions">Emociones</label>
+                    <input type="text" id="psLyricsEmotions" placeholder="Ej: esperanza, gratitud, paz">
+                  </div>
+                  <div class="field">
+                    <label class="label" for="psLyricsMessage">Mensaje principal</label>
+                    <input type="text" id="psLyricsMessage" placeholder="Ej: Agradecer la fidelidad y transmitir aliento">
+                  </div>
+                  <div class="field">
+                    <label class="label" for="psLyricsPerspective">Perspectiva narrativa</label>
+                    <select id="psLyricsPerspective">
+                      <option value="auto" selected>Automática</option>
+                      <option value="first_person">Primera persona (yo)</option>
+                      <option value="first_plural">Comunitaria (nosotros)</option>
+                      <option value="second_person">Segunda persona (tú)</option>
+                      <option value="third_person">Tercera persona (relato)</option>
+                      <option value="dialogue">Diálogo</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="ps-grid3">
+                  <div class="field">
+                    <label class="label" for="psLyricsDepth">Profundidad poética</label>
+                    <select id="psLyricsDepth">
+                      <option value="balanced" selected>Equilibrada y emotiva</option>
+                      <option value="direct">Directa y cercana</option>
+                      <option value="deep">Profunda y evocadora</option>
+                      <option value="metaphorical">Metafórica y sensorial</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label class="label" for="psLyricsRhyme">Tipo de rima</label>
+                    <select id="psLyricsRhyme">
+                      <option value="natural" selected>Natural y fluida</option>
+                      <option value="consonant">Consonante musical</option>
+                      <option value="assonant">Asonante sutil</option>
+                      <option value="abab">Alternada (ABAB)</option>
+                      <option value="free">Verso libre expresivo</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label class="label" for="psLyricsStructure">Estructura musical</label>
+                    <select id="psLyricsStructure">
+                      <option value="" selected>Automática según temática</option>
+                      <option value="worship">Adoración (Intro, Verso, Pre, Estribillo, Puente, Final)</option>
+                      <option value="standard">Estándar moderna</option>
+                      <option value="ballad">Balada íntima</option>
+                      <option value="anthem">Himno / Estribillo épico</option>
+                      <option value="storytelling">Narrativa (Historia)</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="field">
+                  <label class="label" for="psLyricsExtra">Instrucciones adicionales</label>
+                  <input type="text" id="psLyricsExtra" placeholder="Ej: Evitar palabras rebuscadas, cerrar con un puente suave...">
+                </div>
+              </div>
+            </details>
+
+            <div class="ps-btn-row">
+              <button type="button" class="btn-main" id="psLyricsGenBtn" onclick="window.RodrixPromptStudio && window.RodrixPromptStudio.generateLyrics(false)">
+                <i class="ph ph-sparkle"></i> Generar Prompt
+              </button>
+              <button type="button" class="btn-sec" id="psLyricsRegenBtn" onclick="window.RodrixPromptStudio && window.RodrixPromptStudio.generateLyrics(true)">
+                <i class="ph ph-arrows-clockwise"></i> Regenerar
+              </button>
+              <button type="button" class="btn-sec" id="psLyricsClearBtn" onclick="window.RodrixPromptStudio && window.RodrixPromptStudio.clearLyrics()">
+                <i class="ph ph-trash"></i> Limpiar
+              </button>
+            </div>
+
+            <div class="ps-output-card">
+              <div class="ps-output-head">
+                <strong style="font-size:12.5px;color:#E2E8F0;display:flex;align-items:center;gap:6px">
+                  <i class="ph ph-note-pencil" style="color:#818CF8"></i> Resultado Prompt Lyrics (editable)
+                </strong>
+                <span id="psLyricsCharCount" class="badge" style="font-size:10.5px">0 / 5.000</span>
+              </div>
+              <textarea id="psLyricsOutput" class="ps-output-textarea" placeholder="Aquí aparecerá tu Prompt Lyrics profesional optimizado. Puedes editarlo libremente antes de copiarlo o enviarlo a Crear."></textarea>
+              <div class="ps-btn-row" style="justify-content:space-between">
+                <span class="ps-engine-note" id="psLyricsEngineNote"><i class="ph ph-info"></i> Motor Semántico Musical Local • Sin consumo de créditos UdioAPI</span>
+                <div class="ps-btn-row">
+                  <button type="button" class="btn-sec" id="psLyricsCopyBtn" onclick="window.RodrixPromptStudio && window.RodrixPromptStudio.copyOutput('lyrics')">
+                    <i class="ph ph-copy"></i> <span>Copiar al portapapeles</span>
+                  </button>
+                  <button type="button" class="btn-sec ps-btn-use" id="psLyricsUseBtn" onclick="window.RodrixPromptStudio && window.RodrixPromptStudio.useInCreate('lyrics')">
+                    <i class="ph ph-arrow-right"></i> Usar en Crear
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- HERRAMIENTA 2: PROMPT STYLE -->
+          <section id="psPanelStyle" role="tabpanel" aria-labelledby="psTabStyle" style="display:none">
+            <div class="field">
+              <div class="label">
+                <span>Presets rápidos de estilo (editables)</span>
+                <span style="font-size:10.5px;color:var(--muted)">14 puntos de partida • totalmente libre</span>
+              </div>
+              <div class="ps-presets-wrap" id="psStylePresetsBar"></div>
+            </div>
+
+            <div class="field">
+              <label class="label" for="psStyleDesc">
+                <span>Describe el estilo musical que buscas</span>
+                <span style="font-size:10.5px;color:#A78BFA">Reconoce década, BPM, voz, armonías, instrumentos y mezcla</span>
+              </label>
+              <textarea id="psStyleDesc" style="min-height:90px" placeholder="Ej: Rock de los años 50, 127 BPM, con armonías vocales, voz gospel y sonido analógico"></textarea>
+            </div>
+
+            <div class="grid2" style="margin-bottom:10px">
+              <div class="field" style="margin-bottom:0">
+                <label class="label" for="psStyleOutLang">Idioma del prompt generado</label>
+                <select id="psStyleOutLang">
+                  <option value="en" selected>Inglés (Recomendado para UdioAPI)</option>
+                  <option value="es">Español</option>
+                  <option value="auto">Automático</option>
+                </select>
+              </div>
+              <div class="field" style="margin-bottom:0">
+                <label class="label" for="psStyleBpm">BPM exactos (opcional)</label>
+                <input type="number" id="psStyleBpm" min="40" max="220" step="1" placeholder="Ej: 127">
+              </div>
+            </div>
+
+            <details class="adv" id="psStyleAdv" style="margin-bottom:12px">
+              <summary><i class="ph ph-sliders-horizontal"></i> Parámetros musicales avanzados (opcionales)</summary>
+              <div class="adv-body">
+                <div class="ps-grid3">
+                  <div class="field">
+                    <label class="label" for="psStyleGenre">Género musical</label>
+                    <input type="text" id="psStyleGenre" placeholder="Ej: Rock and Roll, Gospel, Jazz">
+                  </div>
+                  <div class="field">
+                    <label class="label" for="psStyleSubgenre">Subgénero</label>
+                    <input type="text" id="psStyleSubgenre" placeholder="Ej: Vintage Rockabilly, Blues Rock">
+                  </div>
+                  <div class="field">
+                    <label class="label" for="psStyleEra">Década / Época</label>
+                    <input type="text" id="psStyleEra" placeholder="Ej: 1950s, 1970s, Moderno">
+                  </div>
+                </div>
+                <div class="ps-grid3">
+                  <div class="field">
+                    <label class="label" for="psStyleVocalType">Tipo de voz</label>
+                    <input type="text" id="psStyleVocalType" placeholder="Ej: voz gospel enérgica, cálida">
+                  </div>
+                  <div class="field">
+                    <label class="label" for="psStyleVocalFormat">Formato vocal</label>
+                    <select id="psStyleVocalFormat">
+                      <option value="" selected>Automático</option>
+                      <option value="male">Masculina</option>
+                      <option value="female">Femenina</option>
+                      <option value="duet">Dúo</option>
+                      <option value="lead_and_choir">Voz principal + Coro</option>
+                      <option value="choir">Coral</option>
+                      <option value="instrumental">Instrumental (sin voz)</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label class="label" for="psStyleHarmonies">Armonías vocales</label>
+                    <input type="text" id="psStyleHarmonies" placeholder="Ej: rich three-part vocal harmonies">
+                  </div>
+                </div>
+                <div class="ps-grid3">
+                  <div class="field">
+                    <label class="label" for="psStyleBacking">Coros / Respaldo</label>
+                    <input type="text" id="psStyleBacking" placeholder="Ej: soulful backing choir">
+                  </div>
+                  <div class="field">
+                    <label class="label" for="psStyleGuitar">Guitarra</label>
+                    <input type="text" id="psStyleGuitar" placeholder="Ej: warm tube-amplified electric guitars">
+                  </div>
+                  <div class="field">
+                    <label class="label" for="psStyleBass">Bajo</label>
+                    <input type="text" id="psStyleBass" placeholder="Ej: walking bass, punchy electric bass">
+                  </div>
+                </div>
+                <div class="ps-grid3">
+                  <div class="field">
+                    <label class="label" for="psStyleDrums">Batería</label>
+                    <input type="text" id="psStyleDrums" placeholder="Ej: vintage acoustic drums">
+                  </div>
+                  <div class="field">
+                    <label class="label" for="psStylePiano">Piano</label>
+                    <input type="text" id="psStylePiano" placeholder="Ej: rhythmic piano, grand piano">
+                  </div>
+                  <div class="field">
+                    <label class="label" for="psStyleOrgan">Órgano</label>
+                    <input type="text" id="psStyleOrgan" placeholder="Ej: Hammond B3 with Leslie">
+                  </div>
+                </div>
+                <div class="ps-grid3">
+                  <div class="field">
+                    <label class="label" for="psStyleExtraInst">Instrumentos adicionales</label>
+                    <input type="text" id="psStyleExtraInst" placeholder="Ej: handclaps, saxofón, cuerdas">
+                  </div>
+                  <div class="field">
+                    <label class="label" for="psStyleMeter">Compás</label>
+                    <select id="psStyleMeter">
+                      <option value="" selected>Automático</option>
+                      <option value="4/4">4/4</option>
+                      <option value="3/4">3/4</option>
+                      <option value="6/8">6/8</option>
+                      <option value="12/8">12/8</option>
+                      <option value="5/4">5/4</option>
+                      <option value="7/8">7/8</option>
+                      <option value="9/8">9/8</option>
+                      <option value="11/8">11/8</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label class="label" for="psStyleKey">Tonalidad</label>
+                    <input type="text" id="psStyleKey" placeholder="Ej: C Major, D Minor, G Major">
+                  </div>
+                </div>
+                <div class="ps-grid3">
+                  <div class="field">
+                    <label class="label" for="psStyleChords">Progresión armónica</label>
+                    <input type="text" id="psStyleChords" placeholder="Ej: blues-inspired chord progressions">
+                  </div>
+                  <div class="field">
+                    <label class="label" for="psStyleDynamics">Dinámica</label>
+                    <input type="text" id="psStyleDynamics" placeholder="Ej: natural dynamics, crescendo">
+                  </div>
+                  <div class="field">
+                    <label class="label" for="psStyleAtmosphere">Ambiente musical</label>
+                    <input type="text" id="psStyleAtmosphere" placeholder="Ej: energetic live room, íntimo">
+                  </div>
+                </div>
+                <div class="ps-grid3">
+                  <div class="field">
+                    <label class="label" for="psStyleProduction">Tipo de producción</label>
+                    <input type="text" id="psStyleProduction" placeholder="Ej: authentic vintage studio">
+                  </div>
+                  <div class="field">
+                    <label class="label" for="psStyleQuality">Calidad sonora</label>
+                    <input type="text" id="psStyleQuality" placeholder="Ej: hi-fi studio clarity, warm tape">
+                  </div>
+                  <div class="field">
+                    <label class="label" for="psStyleAesthetic">Estética sonora</label>
+                    <select id="psStyleAesthetic">
+                      <option value="" selected>Automática</option>
+                      <option value="analog">Analógica / Vintage</option>
+                      <option value="digital">Digital moderna</option>
+                      <option value="hybrid">Híbrida</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="ps-grid3">
+                  <div class="field">
+                    <label class="label" for="psStyleMix">Características de mezcla</label>
+                    <input type="text" id="psStyleMix" placeholder="Ej: warm vintage studio mix, clear lead vocals">
+                  </div>
+                  <div class="field">
+                    <label class="label" for="psStyleStructure">Estructura musical</label>
+                    <input type="text" id="psStyleStructure" placeholder="Ej: memorable chorus, guitar solo">
+                  </div>
+                  <div class="field">
+                    <label class="label" for="psStyleExtra">Instrucciones adicionales</label>
+                    <input type="text" id="psStyleExtra" placeholder="Ej: organic instrumentation, sin sintetizadores">
+                  </div>
+                </div>
+              </div>
+            </details>
+
+            <div class="ps-btn-row">
+              <button type="button" class="btn-main" id="psStyleGenBtn" onclick="window.RodrixPromptStudio && window.RodrixPromptStudio.generateStyle(false)">
+                <i class="ph ph-sparkle"></i> Generar Prompt
+              </button>
+              <button type="button" class="btn-sec" id="psStyleRegenBtn" onclick="window.RodrixPromptStudio && window.RodrixPromptStudio.generateStyle(true)">
+                <i class="ph ph-arrows-clockwise"></i> Regenerar
+              </button>
+              <button type="button" class="btn-sec" id="psStyleClearBtn" onclick="window.RodrixPromptStudio && window.RodrixPromptStudio.clearStyle()">
+                <i class="ph ph-trash"></i> Limpiar
+              </button>
+            </div>
+
+            <div class="ps-output-card">
+              <div class="ps-output-head">
+                <strong style="font-size:12.5px;color:#E2E8F0;display:flex;align-items:center;gap:6px">
+                  <i class="ph ph-waveform" style="color:#818CF8"></i> Resultado Prompt Style (editable • compatible UdioAPI)
+                </strong>
+                <span id="psStyleCharCount" class="badge" style="font-size:10.5px">0 / 1.000</span>
+              </div>
+              <textarea id="psStyleOutput" class="ps-output-textarea" placeholder="Aquí aparecerá tu Prompt Style optimizado para UdioAPI. Puedes editarlo y enviarlo directo a Crear conservando Estudio Virtual, Acordes y STYLE FINAL."></textarea>
+              <div class="ps-btn-row" style="justify-content:space-between">
+                <span class="ps-engine-note" id="psStyleEngineNote"><i class="ph ph-info"></i> Motor Semántico Musical Local • Sin consumo de créditos UdioAPI</span>
+                <div class="ps-btn-row">
+                  <button type="button" class="btn-sec" id="psStyleCopyBtn" onclick="window.RodrixPromptStudio && window.RodrixPromptStudio.copyOutput('style')">
+                    <i class="ph ph-copy"></i> <span>Copiar al portapapeles</span>
+                  </button>
+                  <button type="button" class="btn-sec ps-btn-use" id="psStyleUseBtn" onclick="window.RodrixPromptStudio && window.RodrixPromptStudio.useInCreate('style')">
+                    <i class="ph ph-arrow-right"></i> Usar en Crear
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
       </div>
 
       <!-- VISTA: ESCÁNER DE PARTITURAS & HIMNARIOS (OMR + BATCH + ÁLBUM 1 HORA) -->
@@ -6140,9 +6665,9 @@ html, body {
     <i class="ph ph-crown"></i>
     <span>👑 Usuarios</span>
   </a>
-  <a href="#" class="bnav-item" id="bnav-ajustes" onclick="showView('ajustes');return false;">
-    <i class="ph ph-sliders-horizontal"></i>
-    <span>Ajustes</span>
+  <a href="#" class="bnav-item" id="bnav-prompt" onclick="showView('prompt');return false;">
+    <i class="ph ph-magic-wand"></i>
+    <span>Prompt</span>
   </a>
 </nav>
 
@@ -6201,6 +6726,19 @@ html, body {
       <button type="button" onclick="forceAppRefresh()" class="btn-sec" style="font-size:12px;padding:10px;justify-content:center;color:var(--ok);border-color:rgba(52,211,153,.3)">
         <i class="ph ph-arrows-clockwise"></i> 🔄 Actualizar App / Limpiar Caché
       </button>
+      <button type="button" id="androidDiagExportBtn" onclick="window.GlobalAudioController && window.GlobalAudioController.exportAndroidDiagnostics()" style="display:none;background:rgba(99,102,241,0.16);border:1px solid rgba(129,140,248,0.38);color:#C7D2FE;padding:9px 13px;border-radius:8px;font-size:12px;font-weight:600;align-items:center;justify-content:center;gap:6px;cursor:pointer" title="Exportar reporte sanitizado de diagnóstico de reproducción en segundo plano (sin credenciales ni correos)">
+        <i class="ph ph-stethoscope" style="font-size:15px"></i> Diagnóstico reproducción
+      </button>
+
+      <!-- INFORMACIÓN VERIFICABLE DE VERSIÓN (FUENTE CENTRALIZADA /api/version) -->
+      <div class="profile-version-box" id="profileVersionBox" aria-label="Versión de la aplicación">
+        <div class="profile-version-title" id="profileProductTitle">RODRIX MUSIC CREATOR</div>
+        <div class="profile-version-line">Versión Web: <strong id="profileWebVersion">—</strong></div>
+        <div class="profile-version-line" id="profileAndroidVersionRow" style="display:none">
+          <span id="profileAndroidVersionLabel">Versión Android:</span> <strong id="profileAndroidVersion">—</strong>
+        </div>
+      </div>
+
       <a href="/api/logout" style="text-decoration:none;display:flex;align-items:center;justify-content:center;gap:6px;color:#F87171;font-size:12px;font-weight:600;padding:8px">
         <i class="ph ph-sign-out"></i> Cerrar sesión
       </a>
@@ -6231,6 +6769,15 @@ html, body {
     <div class="drawer-divider"></div>
 
     <div class="drawer-menu-list">
+      <!-- Prompt Studio (Lyrics & Style) -->
+      <button type="button" class="drawer-item" id="drawerPromptOption" onclick="closeMobileMenu();showView('prompt')">
+        <i class="ph ph-magic-wand drawer-icon" style="color:#A78BFA"></i>
+        <div class="drawer-item-text">
+          <span class="drawer-item-title">Prompt Studio</span>
+          <span class="drawer-item-sub">Generador de Prompt Lyrics &amp; Style</span>
+        </div>
+      </button>
+
       <!-- Modo Asistente / Estudio Pro -->
       <button type="button" class="drawer-item" id="drawerModeToggle" onclick="toggleStudioMode()">
         <i class="ph ph-faders drawer-icon" style="color:#818CF8"></i>
@@ -6776,30 +7323,19 @@ function showView(viewName) {
   if (viewName === 'create') viewName = 'crear';
   const views = {
     'crear': $('view-crear'),
+    'prompt': $('view-prompt'),
     'partituras': $('view-partituras'),
     'vozenoff': $('view-vozenoff'),
     'libreria': $('view-libreria'),
     'usuarios': $('view-usuarios')
   };
 
-  if (viewName === 'ajustes') {
-    $('view-crear').style.display = 'flex';
-    if ($('view-partituras')) $('view-partituras').style.display = 'none';
-    $('view-vozenoff').style.display = 'none';
-    $('view-libreria').style.display = 'none';
-    $('view-usuarios').style.display = 'none';
-    if ($('advanced')) {
-      $('advanced').open = true;
-      $('advanced').scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
-  } else {
-    Object.keys(views).forEach(k => {
-      if (views[k]) views[k].style.display = (k === viewName) ? 'flex' : 'none';
-    });
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-    const centerEl = document.querySelector('.center');
-    if (centerEl) centerEl.scrollTo({ top: 0, behavior: 'smooth' });
-  }
+  Object.keys(views).forEach(k => {
+    if (views[k]) views[k].style.display = (k === viewName) ? 'flex' : 'none';
+  });
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  const centerEl = document.querySelector('.center');
+  if (centerEl) centerEl.scrollTo({ top: 0, behavior: 'smooth' });
 
   // Marcar activo en el sidebar de escritorio
   document.querySelectorAll('.nav a').forEach(a => a.classList.remove('active'));
@@ -6811,6 +7347,9 @@ function showView(viewName) {
   const bnav = $('bnav-' + viewName);
   if (bnav) bnav.classList.add('active');
 
+  if (viewName === 'prompt' && window.RodrixPromptStudio && typeof window.RodrixPromptStudio.ensurePresetsLoaded === 'function') {
+    window.RodrixPromptStudio.ensurePresetsLoaded();
+  }
   if (viewName === 'libreria') {
     loadLibrary();
     if (window.RodrixWaveformEngine) window.RodrixWaveformEngine.refreshLayout();
@@ -6819,14 +7358,14 @@ function showView(viewName) {
 }
 
 $('nav-crear').onclick = e => { e.preventDefault(); showView('crear'); };
+if ($('nav-prompt')) $('nav-prompt').onclick = e => { e.preventDefault(); showView('prompt'); };
 if ($('nav-partituras')) $('nav-partituras').onclick = e => { e.preventDefault(); showView('partituras'); };
 $('nav-vozenoff').onclick = e => { e.preventDefault(); showView('vozenoff'); };
 $('nav-libreria').onclick = e => { e.preventDefault(); showView('libreria'); };
 $('nav-usuarios').onclick = e => { e.preventDefault(); showView('usuarios'); };
-$('nav-ajustes').onclick = e => { e.preventDefault(); showView('ajustes'); };
 $('refreshUsersBtn').onclick = loadUsers;
 $('nav-ayuda').onclick = e => { e.preventDefault();
-  AppDialog.alert('1. Solapa "Crear Canción": Elige un preset de culto (Pentecostal, Adoración, Himno, Juvenil) o tu propio estilo, selecciona equipamiento de estudio con fotos reales y genera música con IA.\n\n2. Solapa "Voz en Off / Predicación": Sube el audio del pastor grabado con su celular. Restaura la voz, elimina ruidos y retumbos, ecualiza y mezcla música devocional muy suave con auto-ducking.\n\n3. Librería: Escucha en el reproductor de onda, descarga (MP3/WAV/FLAC) y administra todos tus audios masterizados.', {
+  AppDialog.alert('1. Solapa "Crear Canción": Elige un preset o tu propio estilo, selecciona equipamiento de estudio con fotos reales y genera música con IA.\n\n2. Solapa "Prompt": Genera automáticamente Prompt Lyrics y Prompt Style profesionales sin consumir créditos UdioAPI, y envíalos directamente a Crear.\n\n3. Solapa "Voz en Off / Predicación": Restaura grabaciones de voz, elimina ruido y mezcla fondo musical suave con auto-ducking.\n\n4. Mi Librería: Escucha con reproducción continua, organiza favoritos y playlists, y descarga en MP3, WAV o FLAC.', {
     title: 'Cómo usar Rodrix Music Creator',
     type: 'info',
     icon: 'ph-book-open',
@@ -6834,10 +7373,65 @@ $('nav-ayuda').onclick = e => { e.preventDefault();
   });
 };
 
+let _rodrixVersionCache = null;
+async function loadAppVersionInfo(forceRefresh = false) {
+  try {
+    let data = _rodrixVersionCache;
+    if (!data || forceRefresh) {
+      const res = await fetch('/api/version?t=' + Date.now(), { cache: 'no-store' });
+      if (res.ok) {
+        data = await res.json();
+        _rodrixVersionCache = data;
+      }
+    }
+    if (data) {
+      if ($('profileProductTitle')) $('profileProductTitle').textContent = data.product || 'RODRIX MUSIC CREATOR';
+      if ($('profileWebVersion')) $('profileWebVersion').textContent = data.web_version || '—';
+    }
+
+    // Detectar versión instalada real de Android APK cuando se ejecuta dentro del WebView nativo
+    let nativeApkVer = '';
+    try {
+      if (window.AndroidMediaBridge && typeof window.AndroidMediaBridge.getBridgeStatusJson === 'function') {
+        const raw = window.AndroidMediaBridge.getBridgeStatusJson();
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && parsed.apkVersionName) {
+            nativeApkVer = String(parsed.apkVersionName).trim();
+          }
+        }
+      }
+    } catch (_) {}
+
+    const row = $('profileAndroidVersionRow');
+    const lbl = $('profileAndroidVersionLabel');
+    const val = $('profileAndroidVersion');
+    if (row && lbl && val) {
+      if (nativeApkVer) {
+        lbl.textContent = 'Versión Android:';
+        val.textContent = nativeApkVer;
+        row.style.display = 'block';
+      } else if (data && data.apk_available && data.apk_version) {
+        lbl.textContent = 'Versión Android (APK):';
+        val.textContent = String(data.apk_version);
+        row.style.display = 'block';
+      } else {
+        row.style.display = 'none';
+      }
+    }
+  } catch (err) {
+    console.warn('No se pudo cargar /api/version:', err);
+  }
+}
+
 function toggleProfileModal() {
   const modal = $('profileModal');
   if (!modal) return;
-  modal.style.display = (modal.style.display === 'flex') ? 'none' : 'flex';
+  const opening = (modal.style.display !== 'flex');
+  modal.style.display = opening ? 'flex' : 'none';
+  if (opening) {
+    loadAppVersionInfo(false);
+  }
 }
 
 async function contactUdioSupport(mode) {
@@ -9606,11 +10200,7 @@ $('voiceoverForm').addEventListener('submit', async e => {
             triggerAudioDownload(`/api/download_voiceover/${voTask}/wav`, `${title}.wav`);
           };
           $('voGoLibBtn').onclick = () => {
-            setActive('nav-libreria');
-            $('view-crear').style.display = 'none';
-            $('view-vozenoff').style.display = 'none';
-            $('view-libreria').style.display = 'flex';
-            loadLibrary();
+            showView('libreria');
           };
           $('voResultBox').style.display = 'block';
           $('voResultBox').scrollIntoView({ behavior: 'smooth' });
@@ -15746,12 +16336,9 @@ function handleMasterMenuItemClick(e) {
       if (t.lyrics && t.lyrics !== '[Instrumental]') {
         $('lyricsInput').value = `${t.lyrics}\n\n[Chorus]\n(Añade aquí tu nueva estrofa o coro para extender)`;
       }
-      setActive('nav-crear');
-      $('view-crear').style.display = 'flex';
-      $('view-vozenoff').style.display = 'none';
-      $('view-libreria').style.display = 'none';
+      showView('crear');
       if ($('advanced')) $('advanced').open = true;
-      document.querySelector('.center').scrollTo({top:0,behavior:'smooth'});
+      if (typeof scheduleStyleFinalPreview === 'function') scheduleStyleFinalPreview(true);
       showToast(`Parámetros de "${t.title}" cargados para extender.`, 'info');
       return true;
     }
@@ -15821,11 +16408,8 @@ $('libList').addEventListener('click', async e => {
     if (t.obfuscate !== undefined) $('obfuscate').checked = !!t.obfuscate;
     if (t.exclude_styles !== undefined) $('excludeInput').value = t.exclude_styles;
 
-    setActive('nav-crear');
-    $('view-crear').style.display = 'flex';
-    $('view-vozenoff').style.display = 'none';
-    $('view-libreria').style.display = 'none';
-    document.querySelector('.center').scrollTo({top:0,behavior:'smooth'});
+    showView('crear');
+    if (typeof scheduleStyleFinalPreview === 'function') scheduleStyleFinalPreview(true);
     logLine(`Parámetros del himno "${t.title}" cargados en el formulario.`);
   } else if (act === 'dl') {
     e.preventDefault();
@@ -15864,12 +16448,9 @@ $('libList').addEventListener('click', async e => {
       $('lyricsInput').value = `${t.lyrics}\n\n[Chorus]\n(Añade aquí tu nueva estrofa o coro para extender)`;
     }
     // Switch to create view and open advanced reference audio
-    setActive('nav-crear');
-    $('view-crear').style.display = 'flex';
-    $('view-vozenoff').style.display = 'none';
-    $('view-libreria').style.display = 'none';
+    showView('crear');
     if ($('advanced')) $('advanced').open = true;
-    document.querySelector('.center').scrollTo({top:0,behavior:'smooth'});
+    if (typeof scheduleStyleFinalPreview === 'function') scheduleStyleFinalPreview(true);
     showToast(`Parámetros de "${t.title}" cargados listos para extender duración.`, 'info');
     logLine(`Modo Extender: Canción "${t.title}" preparada en el panel para continuarla.`);
   } else if (act === 'del') {
@@ -16169,11 +16750,8 @@ async function loadUserInfo() {
         else if (data.drive_access) $('drawerDriveSummary').textContent = 'Google Drive: Autorizado';
         else $('drawerDriveSummary').textContent = 'Drive Central: Restringido';
       }
-      if ($('settingsUserName')) $('settingsUserName').textContent = name;
-      if ($('settingsUserEmail')) $('settingsUserEmail').textContent = email;
-
-      // Actualizar avatares (escritorio, barra móvil, modal y ajustes)
-      const avatarElements = [$('userAvatar'), $('drawerUserAvatar'), $('modalUserAvatar'), $('settingsUserAvatar')];
+      // Actualizar avatares (escritorio, barra móvil y modal de perfil)
+      const avatarElements = [$('userAvatar'), $('drawerUserAvatar'), $('modalUserAvatar')];
       avatarElements.forEach(av => {
         if (!av) return;
         if (data.picture) {
@@ -16199,7 +16777,6 @@ async function loadUserInfo() {
         if ($('nav-users-li')) $('nav-users-li').style.display = 'block';
         if ($('bnav-usuarios')) $('bnav-usuarios').style.display = 'flex';
         if ($('mobileAdminPill')) $('mobileAdminPill').style.display = 'inline-flex';
-        if ($('adminSettingsCard')) $('adminSettingsCard').style.display = 'block';
         if ($('adminBadgeDesktop')) $('adminBadgeDesktop').style.display = 'inline-block';
         if ($('modalAdminBadge')) $('modalAdminBadge').style.display = 'inline-block';
         if ($('modalAdminAction')) $('modalAdminAction').style.display = 'flex';
@@ -16208,7 +16785,6 @@ async function loadUserInfo() {
         if ($('nav-users-li')) $('nav-users-li').style.display = 'none';
         if ($('bnav-usuarios')) $('bnav-usuarios').style.display = 'none';
         if ($('mobileAdminPill')) $('mobileAdminPill').style.display = 'none';
-        if ($('adminSettingsCard')) $('adminSettingsCard').style.display = 'none';
         if ($('adminBadgeDesktop')) $('adminBadgeDesktop').style.display = 'none';
         if ($('modalAdminBadge')) $('modalAdminBadge').style.display = 'none';
         if ($('modalAdminAction')) $('modalAdminAction').style.display = 'none';
@@ -17986,6 +18562,540 @@ function renderLibraryFiltered(tracks) {
 
   l.innerHTML = tracks.map(t => buildLibraryTrackCardHtml(t, { showDriveBadge: true })).join('');
   updateSelectedTracksState();
+}
+
+/* ==========================================================================
+   RODRIX PROMPT STUDIO 2.2.0 (PROMPT LYRICS & PROMPT STYLE — 0 CRÉDITOS)
+   ========================================================================== */
+window.RodrixPromptStudio = (function() {
+  let presetsLoaded = false;
+  let presetsLoading = false;
+  let lyricsPresets = [];
+  let stylePresets = [];
+  let activeLyricsPresetId = '';
+  let activeStylePresetId = '';
+  let lyricsVariation = 0;
+  let styleVariation = 0;
+  let lastStyleMeta = null;
+  let copyTimers = { lyrics: null, style: null };
+
+  function valOf(id) {
+    const el = $(id);
+    return el ? String(el.value || '').trim() : '';
+  }
+
+  function setVal(id, v) {
+    const el = $(id);
+    if (!el) return;
+    el.value = (v === null || v === undefined) ? '' : String(v);
+  }
+
+  function formatNumberEs(n) {
+    try { return Number(n || 0).toLocaleString('es-AR'); } catch (_) { return String(n || 0); }
+  }
+
+  function updateCharCounter(mode) {
+    if (mode === 'lyrics') {
+      const out = $('psLyricsOutput');
+      const badge = $('psLyricsCharCount');
+      if (!out || !badge) return;
+      const len = out.value.length;
+      badge.textContent = `${formatNumberEs(len)} / 5.000`;
+      badge.style.color = len > 5000 ? '#FCA5A5' : '';
+      badge.style.borderColor = len > 5000 ? 'rgba(248,113,113,0.45)' : '';
+    } else {
+      const out = $('psStyleOutput');
+      const badge = $('psStyleCharCount');
+      if (!out || !badge) return;
+      const len = out.value.length;
+      badge.textContent = `${formatNumberEs(len)} / 1.000`;
+      if (len > 1000) {
+        badge.style.color = '#FCA5A5';
+        badge.style.borderColor = 'rgba(248,113,113,0.5)';
+      } else if (len > 820) {
+        badge.style.color = '#FCD34D';
+        badge.style.borderColor = 'rgba(251,191,36,0.4)';
+      } else {
+        badge.style.color = '';
+        badge.style.borderColor = '';
+      }
+    }
+  }
+
+  function setTab(tab) {
+    const isStyle = (tab === 'style');
+    const tabLyrics = $('psTabLyrics');
+    const tabStyle = $('psTabStyle');
+    const panelLyrics = $('psPanelLyrics');
+    const panelStyle = $('psPanelStyle');
+    if (tabLyrics) {
+      tabLyrics.classList.toggle('active', !isStyle);
+      tabLyrics.setAttribute('aria-selected', String(!isStyle));
+    }
+    if (tabStyle) {
+      tabStyle.classList.toggle('active', isStyle);
+      tabStyle.setAttribute('aria-selected', String(isStyle));
+    }
+    if (panelLyrics) panelLyrics.style.display = isStyle ? 'none' : 'block';
+    if (panelStyle) panelStyle.style.display = isStyle ? 'block' : 'none';
+  }
+
+  function renderPresetBar(containerId, items, activeId, onPick) {
+    const bar = $(containerId);
+    if (!bar) return;
+    bar.innerHTML = '';
+    items.forEach(item => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'ps-preset-chip' + (item.id === activeId ? ' active' : '');
+      btn.dataset.presetId = item.id;
+      const ico = document.createElement('i');
+      ico.className = 'ph ' + (item.icon || 'ph-sparkle');
+      const lbl = document.createElement('span');
+      lbl.textContent = item.label || item.id;
+      btn.appendChild(ico);
+      btn.appendChild(lbl);
+      btn.addEventListener('click', () => onPick(item));
+      bar.appendChild(btn);
+    });
+  }
+
+  function highlightPresetChip(containerId, presetId) {
+    const bar = $(containerId);
+    if (!bar) return;
+    bar.querySelectorAll('.ps-preset-chip').forEach(ch => {
+      ch.classList.toggle('active', ch.dataset.presetId === presetId);
+    });
+  }
+
+  function applyLyricsPreset(preset) {
+    if (!preset) return;
+    activeLyricsPresetId = preset.id || '';
+    lyricsVariation = 0;
+    highlightPresetChip('psLyricsPresetsBar', activeLyricsPresetId);
+    if (preset.id === 'libre') {
+      clearLyrics(true);
+      activeLyricsPresetId = 'libre';
+      highlightPresetChip('psLyricsPresetsBar', 'libre');
+      if ($('psLyricsDesc')) $('psLyricsDesc').focus();
+      return;
+    }
+    setVal('psLyricsDesc', preset.description || '');
+    setVal('psLyricsTheme', preset.theme || '');
+    setVal('psLyricsWords', preset.required_words || '');
+    setVal('psLyricsLang', preset.language || 'auto');
+    setVal('psLyricsEmotions', preset.emotions || '');
+    setVal('psLyricsMessage', preset.main_message || '');
+    setVal('psLyricsPerspective', preset.perspective || 'auto');
+    setVal('psLyricsDepth', preset.poetic_depth || 'balanced');
+    setVal('psLyricsRhyme', preset.rhyme_type || 'natural');
+    setVal('psLyricsStructure', preset.structure || '');
+    setVal('psLyricsExtra', preset.additional_instructions || '');
+    showToast(`Preset "${preset.label}" cargado. Puedes editar cualquier campo o generar directamente.`, 'info');
+  }
+
+  function applyStylePreset(preset) {
+    if (!preset) return;
+    activeStylePresetId = preset.id || '';
+    styleVariation = 0;
+    highlightPresetChip('psStylePresetsBar', activeStylePresetId);
+    if (preset.id === 'libre') {
+      clearStyle(true);
+      activeStylePresetId = 'libre';
+      highlightPresetChip('psStylePresetsBar', 'libre');
+      if ($('psStyleDesc')) $('psStyleDesc').focus();
+      return;
+    }
+    setVal('psStyleDesc', preset.description || '');
+    setVal('psStyleGenre', preset.genre || '');
+    setVal('psStyleSubgenre', preset.subgenre || '');
+    setVal('psStyleEra', preset.era || '');
+    setVal('psStyleBpm', preset.bpm || '');
+    setVal('psStyleVocalType', preset.vocal_type || '');
+    setVal('psStyleVocalFormat', preset.vocal_format || '');
+    setVal('psStyleHarmonies', preset.vocal_harmonies || '');
+    setVal('psStyleBacking', preset.backing_vocals || '');
+    setVal('psStyleGuitar', preset.guitar || '');
+    setVal('psStyleBass', preset.bass || '');
+    setVal('psStyleDrums', preset.drums || '');
+    setVal('psStylePiano', preset.piano || '');
+    setVal('psStyleOrgan', preset.organ || '');
+    setVal('psStyleExtraInst', preset.extra_instruments || '');
+    setVal('psStyleMeter', preset.time_signature || '');
+    setVal('psStyleKey', preset.musical_key || '');
+    setVal('psStyleChords', preset.chord_progression || '');
+    setVal('psStyleDynamics', preset.dynamics || '');
+    setVal('psStyleAtmosphere', preset.atmosphere || '');
+    setVal('psStyleProduction', preset.production_type || '');
+    setVal('psStyleQuality', preset.sound_quality || '');
+    setVal('psStyleAesthetic', preset.aesthetic || '');
+    setVal('psStyleMix', preset.mix_characteristics || '');
+    setVal('psStyleStructure', preset.structure || '');
+    setVal('psStyleExtra', preset.additional_instructions || '');
+    if (preset.output_language) setVal('psStyleOutLang', preset.output_language);
+    showToast(`Preset "${preset.label}" cargado. Ajusta los detalles que desees y genera el Prompt Style.`, 'info');
+  }
+
+  async function ensurePresetsLoaded() {
+    if (presetsLoaded || presetsLoading) return;
+    presetsLoading = true;
+    try {
+      const res = await fetch('/api/prompt-studio/presets?t=' + Date.now(), { cache: 'no-store' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      lyricsPresets = Array.isArray(data.lyrics_presets) ? data.lyrics_presets : [];
+      stylePresets = Array.isArray(data.style_presets) ? data.style_presets : [];
+      renderPresetBar('psLyricsPresetsBar', lyricsPresets, activeLyricsPresetId, applyLyricsPreset);
+      renderPresetBar('psStylePresetsBar', stylePresets, activeStylePresetId, applyStylePreset);
+      presetsLoaded = true;
+    } catch (err) {
+      console.warn('[PromptStudio] No se pudieron cargar los presets:', err);
+    } finally {
+      presetsLoading = false;
+    }
+  }
+
+  function buildLyricsPayload(variation) {
+    return {
+      description: valOf('psLyricsDesc'),
+      theme: valOf('psLyricsTheme'),
+      required_words: valOf('psLyricsWords'),
+      language: valOf('psLyricsLang') || 'auto',
+      emotions: valOf('psLyricsEmotions'),
+      main_message: valOf('psLyricsMessage'),
+      perspective: valOf('psLyricsPerspective') || 'auto',
+      poetic_depth: valOf('psLyricsDepth') || 'balanced',
+      rhyme_type: valOf('psLyricsRhyme') || 'natural',
+      structure: valOf('psLyricsStructure'),
+      additional_instructions: valOf('psLyricsExtra'),
+      variation: variation
+    };
+  }
+
+  function buildStylePayload(variation) {
+    const rawBpm = valOf('psStyleBpm');
+    return {
+      description: valOf('psStyleDesc'),
+      output_language: valOf('psStyleOutLang') || 'en',
+      bpm: rawBpm ? parseInt(rawBpm, 10) : null,
+      genre: valOf('psStyleGenre'),
+      subgenre: valOf('psStyleSubgenre'),
+      era: valOf('psStyleEra'),
+      vocal_type: valOf('psStyleVocalType'),
+      vocal_format: valOf('psStyleVocalFormat'),
+      vocal_harmonies: valOf('psStyleHarmonies'),
+      backing_vocals: valOf('psStyleBacking'),
+      guitar: valOf('psStyleGuitar'),
+      bass: valOf('psStyleBass'),
+      drums: valOf('psStyleDrums'),
+      piano: valOf('psStylePiano'),
+      organ: valOf('psStyleOrgan'),
+      extra_instruments: valOf('psStyleExtraInst'),
+      time_signature: valOf('psStyleMeter'),
+      musical_key: valOf('psStyleKey'),
+      chord_progression: valOf('psStyleChords'),
+      dynamics: valOf('psStyleDynamics'),
+      atmosphere: valOf('psStyleAtmosphere'),
+      production_type: valOf('psStyleProduction'),
+      sound_quality: valOf('psStyleQuality'),
+      aesthetic: valOf('psStyleAesthetic'),
+      mix_characteristics: valOf('psStyleMix'),
+      structure: valOf('psStyleStructure'),
+      additional_instructions: valOf('psStyleExtra'),
+      variation: variation
+    };
+  }
+
+  async function generateLyrics(isRegenerate = false) {
+    const nextVar = isRegenerate ? (lyricsVariation + 1) : 0;
+    const payload = buildLyricsPayload(nextVar);
+    if (!payload.description && !payload.theme && !payload.required_words && !payload.main_message && !payload.emotions && !payload.additional_instructions) {
+      showToast('Describe brevemente la letra que deseas crear o selecciona un preset rápido.', 'warn');
+      if ($('psLyricsDesc')) $('psLyricsDesc').focus();
+      return null;
+    }
+    const btn = isRegenerate ? $('psLyricsRegenBtn') : $('psLyricsGenBtn');
+    if (btn) btn.disabled = true;
+    try {
+      const res = await fetch('/api/prompt-studio/lyrics', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.detail || `Error HTTP ${res.status}`);
+      }
+      lyricsVariation = nextVar;
+      if ($('psLyricsOutput')) {
+        $('psLyricsOutput').value = data.prompt || '';
+      }
+      updateCharCounter('lyrics');
+      const note = $('psLyricsEngineNote');
+      if (note) {
+        const varTxt = nextVar > 0 ? ` • Variación #${nextVar + 1}` : '';
+        note.innerHTML = `<i class="ph ph-check-circle" style="color:#34D399"></i> Motor Semántico Local • Idioma: ${esc((data.language || 'es').toUpperCase())}${varTxt} • 0 créditos`;
+      }
+      showToast(isRegenerate ? 'Nueva variación de Prompt Lyrics generada.' : 'Prompt Lyrics generado y listo para editar.', 'ok');
+      return data;
+    } catch (err) {
+      showToast('Error al generar Prompt Lyrics: ' + err.message, 'err');
+      return null;
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function generateStyle(isRegenerate = false) {
+    const nextVar = isRegenerate ? (styleVariation + 1) : 0;
+    const payload = buildStylePayload(nextVar);
+    if (!payload.description && !payload.genre && !payload.subgenre && !payload.era && !payload.bpm && !payload.vocal_type && !payload.vocal_format && !payload.guitar && !payload.bass && !payload.drums && !payload.piano && !payload.organ && !payload.extra_instruments && !payload.additional_instructions) {
+      showToast('Describe el estilo musical deseado o selecciona un preset rápido.', 'warn');
+      if ($('psStyleDesc')) $('psStyleDesc').focus();
+      return null;
+    }
+    const btn = isRegenerate ? $('psStyleRegenBtn') : $('psStyleGenBtn');
+    if (btn) btn.disabled = true;
+    try {
+      const res = await fetch('/api/prompt-studio/style', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.detail || `Error HTTP ${res.status}`);
+      }
+      styleVariation = nextVar;
+      lastStyleMeta = {
+        detected_bpm: data.detected_bpm || null,
+        detected_meter: data.detected_meter || '',
+        detected_key: data.detected_key || '',
+        output_language: data.output_language || 'en'
+      };
+      if ($('psStyleOutput')) {
+        $('psStyleOutput').value = data.prompt || '';
+      }
+      updateCharCounter('style');
+      const note = $('psStyleEngineNote');
+      if (note) {
+        const extras = [];
+        if (data.detected_bpm) extras.push(`${data.detected_bpm} BPM`);
+        if (data.detected_era) extras.push(data.detected_era);
+        if (Array.isArray(data.exclusions_applied) && data.exclusions_applied.length) {
+          extras.push(`exclusiones respetadas: ${data.exclusions_applied.join(', ')}`);
+        }
+        if (nextVar > 0) extras.push(`Variación #${nextVar + 1}`);
+        const extraStr = extras.length ? ' • ' + esc(extras.join(' • ')) : '';
+        note.innerHTML = `<i class="ph ph-check-circle" style="color:#34D399"></i> Motor Semántico Local (${esc((data.output_language || 'en').toUpperCase())})${extraStr} • 0 créditos`;
+      }
+      showToast(isRegenerate ? 'Nueva variación de Prompt Style generada.' : 'Prompt Style generado y compatible con UdioAPI.', 'ok');
+      return data;
+    } catch (err) {
+      showToast('Error al generar Prompt Style: ' + err.message, 'err');
+      return null;
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function copyOutput(mode) {
+    const out = $(mode === 'style' ? 'psStyleOutput' : 'psLyricsOutput');
+    const btn = $(mode === 'style' ? 'psStyleCopyBtn' : 'psLyricsCopyBtn');
+    const text = out ? out.value.trim() : '';
+    if (!text) {
+      showToast('Primero genera o escribe un prompt para copiar.', 'info');
+      return false;
+    }
+    let copied = false;
+    // Ejecutar fallback sincrónico primero mientras el gesto de usuario está activo (compatible con Edge, Safari y Android WebView)
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.top = '0';
+      ta.style.left = '0';
+      ta.style.opacity = '0';
+      ta.style.pointerEvents = 'none';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      ta.setSelectionRange(0, text.length);
+      copied = Boolean(document.execCommand('copy'));
+      document.body.removeChild(ta);
+    } catch (_) {}
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      try {
+        await navigator.clipboard.writeText(text);
+        copied = true;
+      } catch (_) {}
+    }
+    if (!copied) {
+      showToast('No se pudo copiar automáticamente; selecciona el texto manualmente.', 'warn');
+      return false;
+    }
+    if (btn) {
+      if (copyTimers[mode]) clearTimeout(copyTimers[mode]);
+      btn.classList.add('ps-btn-copied');
+      btn.innerHTML = '<i class="ph ph-check"></i> <span>¡Copiado!</span>';
+      copyTimers[mode] = setTimeout(() => {
+        btn.classList.remove('ps-btn-copied');
+        btn.innerHTML = '<i class="ph ph-copy"></i> <span>Copiar al portapapeles</span>';
+        copyTimers[mode] = null;
+      }, 1800);
+    }
+    showToast('Prompt copiado al portapapeles.', 'ok');
+    return true;
+  }
+
+  async function useInCreate(mode) {
+    const isStyle = (mode === 'style');
+    const out = $(isStyle ? 'psStyleOutput' : 'psLyricsOutput');
+    const text = out ? out.value.trim() : '';
+    if (!text) {
+      showToast('Primero genera o redacta un prompt antes de enviarlo a Crear.', 'info');
+      return false;
+    }
+    const targetId = isStyle ? 'styleInput' : 'lyricsInput';
+    const targetEl = $(targetId);
+    if (!targetEl) return false;
+
+    const existing = String(targetEl.value || '').trim();
+    if (existing && existing !== text) {
+      const labelName = isStyle ? 'Prompt Style (Estilo / Género)' : 'Prompt Lyrics (Letra)';
+      const ok = await AppDialog.confirm(
+        `El campo "${labelName}" en Crear ya tiene contenido escrito.\n\n¿Deseas reemplazarlo con el prompt generado?`,
+        {
+          title: 'Confirmar reemplazo en Crear',
+          type: 'warning',
+          icon: 'ph-warning-circle',
+          confirmText: 'Reemplazar',
+          cancelText: 'Mantener actual'
+        }
+      );
+      if (!ok) return false;
+    }
+
+    showView('crear');
+
+    if (!isStyle) {
+      if ($('instrumental') && $('instrumental').checked) {
+        $('instrumental').checked = false;
+      }
+      targetEl.disabled = false;
+      targetEl.style.opacity = '1';
+      targetEl.value = text;
+      targetEl.dispatchEvent(new Event('input', { bubbles: true }));
+      try { targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (_) {}
+      targetEl.focus();
+      showToast('Prompt Lyrics aplicado en Crear (no se consumen créditos hasta generar).', 'ok');
+      return true;
+    }
+
+    targetEl.value = text;
+    targetEl.dispatchEvent(new Event('input', { bubbles: true }));
+
+    // Sincronizar BPM detectado sin alterar Estudio Virtual ni Acordes
+    if (lastStyleMeta && lastStyleMeta.detected_bpm && lastStyleMeta.detected_bpm >= 40 && lastStyleMeta.detected_bpm <= 220) {
+      const bpmVal = parseInt(lastStyleMeta.detected_bpm, 10);
+      if (window.userExplicitControlFlags) window.userExplicitControlFlags.bpm = true;
+      if ($('userBpmInput')) $('userBpmInput').value = bpmVal;
+      if ($('bpmRangeSlider')) $('bpmRangeSlider').value = bpmVal;
+      if ($('bpmNumberDisplay')) $('bpmNumberDisplay').textContent = bpmVal;
+      if ($('effSumBpm')) $('effSumBpm').textContent = `${bpmVal} BPM`;
+    }
+
+    if (typeof scheduleStyleFinalPreview === 'function') {
+      scheduleStyleFinalPreview(true);
+    }
+    try { targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (_) {}
+    targetEl.focus();
+    showToast('Prompt Style aplicado en Crear y sincronizado con STYLE FINAL.', 'ok');
+    return true;
+  }
+
+  function clearLyrics(silent = false) {
+    ['psLyricsDesc','psLyricsTheme','psLyricsWords','psLyricsEmotions','psLyricsMessage','psLyricsExtra','psLyricsOutput'].forEach(id => setVal(id, ''));
+    setVal('psLyricsLang', 'auto');
+    setVal('psLyricsPerspective', 'auto');
+    setVal('psLyricsDepth', 'balanced');
+    setVal('psLyricsRhyme', 'natural');
+    setVal('psLyricsStructure', '');
+    activeLyricsPresetId = '';
+    lyricsVariation = 0;
+    highlightPresetChip('psLyricsPresetsBar', '');
+    updateCharCounter('lyrics');
+    if ($('psLyricsEngineNote')) {
+      $('psLyricsEngineNote').innerHTML = '<i class="ph ph-info"></i> Motor Semántico Musical Local • Sin consumo de créditos UdioAPI';
+    }
+    if (!silent) showToast('Formulario de Prompt Lyrics limpiado.', 'info');
+  }
+
+  function clearStyle(silent = false) {
+    [
+      'psStyleDesc','psStyleBpm','psStyleGenre','psStyleSubgenre','psStyleEra',
+      'psStyleVocalType','psStyleHarmonies','psStyleBacking','psStyleGuitar',
+      'psStyleBass','psStyleDrums','psStylePiano','psStyleOrgan','psStyleExtraInst',
+      'psStyleKey','psStyleChords','psStyleDynamics','psStyleAtmosphere',
+      'psStyleProduction','psStyleQuality','psStyleMix','psStyleStructure',
+      'psStyleExtra','psStyleOutput'
+    ].forEach(id => setVal(id, ''));
+    setVal('psStyleOutLang', 'en');
+    setVal('psStyleVocalFormat', '');
+    setVal('psStyleMeter', '');
+    setVal('psStyleAesthetic', '');
+    activeStylePresetId = '';
+    styleVariation = 0;
+    lastStyleMeta = null;
+    highlightPresetChip('psStylePresetsBar', '');
+    updateCharCounter('style');
+    if ($('psStyleEngineNote')) {
+      $('psStyleEngineNote').innerHTML = '<i class="ph ph-info"></i> Motor Semántico Musical Local • Sin consumo de créditos UdioAPI';
+    }
+    if (!silent) showToast('Formulario de Prompt Style limpiado.', 'info');
+  }
+
+  function init() {
+    const lOut = $('psLyricsOutput');
+    if (lOut) lOut.addEventListener('input', () => updateCharCounter('lyrics'));
+    const sOut = $('psStyleOutput');
+    if (sOut) sOut.addEventListener('input', () => updateCharCounter('style'));
+    updateCharCounter('lyrics');
+    updateCharCounter('style');
+    ensurePresetsLoaded();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+
+  return {
+    setTab,
+    ensurePresetsLoaded,
+    generateLyrics,
+    generateStyle,
+    copyOutput,
+    useInCreate,
+    clearLyrics,
+    clearStyle,
+    getState: () => ({
+      presetsLoaded,
+      lyricsPresetsCount: lyricsPresets.length,
+      stylePresetsCount: stylePresets.length,
+      lyricsVariation,
+      styleVariation,
+      lastStyleMeta
+    })
+  };
+})();
+
+if (typeof loadAppVersionInfo === 'function') {
+  loadAppVersionInfo(false);
 }
 
 </script>

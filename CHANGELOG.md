@@ -1,5 +1,25 @@
 # Changelog — Rodrix Music Creator 4.0 / Rodrix Music Experience
 
+## [2.2.0] - 2026-12-03
+
+### Nueva sección Prompt, optimización de navegación, limpieza de Crear y versión centralizada (sin requerir reinstalar APK 2.1.0)
+- **Nueva sección `Prompt` (`prompt_studio_engine.py`, `app.py`, `index.html`)**:
+  - Incorporada opción **Prompt** (`ph-magic-wand`) en la navegación lateral izquierda, barra inferior móvil y menú desplegable móvil, con dos herramientas independientes sin consumo de créditos UdioAPI:
+    - **Prompt Lyrics**: descripción libre + 10 parámetros opcionales (tema, palabras obligatorias con extracción automática desde lenguaje natural, idioma, emociones, mensaje principal, perspectiva narrativa, profundidad poética, tipo de rima, estructura musical e instrucciones adicionales), 9 presets rápidos editables para temáticas religiosas y no religiosas, salida editable y botones *Generar Prompt*, *Regenerar*, *Copiar al portapapeles* (con confirmación visual breve), *Usar en Crear* (con advertencia antes de sobrescribir contenido existente) y *Limpiar*.
+    - **Prompt Style**: descripción libre + 24 parámetros musicales opcionales (género, subgénero, década/época, BPM exactos, tipo/formato vocal, armonías, coros, instrumentación detallada, compás, tonalidad, progresión armónica, dinámica, ambiente, producción, calidad, estética analógica/digital/híbrida, mezcla, estructura e instrucciones adicionales), selector de idioma de salida (Inglés predeterminado para UdioAPI, Español y Automático), 14 presets editables, motor anti-contradicciones (`sin batería`, `sin voz`/`instrumental`, `solo piano`, `sin sintetizadores`, `digital` vs `analógico`), techo estricto compatible con UdioAPI (`<= 780` caracteres para convivir con *Estudio Virtual* y *Asistente de Acordes* bajo el límite de 1.000 caracteres) y sincronización automática con **STYLE FINAL** y BPM al usar *Usar en Crear*.
+  - Motor **Motor Semántico Musical Local** (`local_semantic_musical_engine`) transparente, rápido, sin dependencias pagas externas y con endpoints autenticados `GET /api/prompt-studio/presets`, `POST /api/prompt-studio/lyrics` y `POST /api/prompt-studio/style`.
+- **Optimización de la columna izquierda y barra móvil (`index.html`)**:
+  - Eliminado el acceso redundante **Ajustes** (`#nav-ajustes`, `#bnav-ajustes`) preservando todas las configuraciones operativas en sus módulos correspondientes.
+- **Limpieza de la vista `Crear` (`index.html`)**:
+  - Eliminados los dos bloques redundantes debajo de *Opciones avanzadas* (*Cuenta Administrador* y tarjeta duplicada de cuenta/cierre de sesión), acercando visualmente *Masterización profesional* y *Generar canción con IA (Udio)* sin perder ninguna capacidad administrativa, de sesión ni de diagnóstico Android (botón *Diagnóstico reproducción* reubicado en *Mi Perfil*).
+- **Versión verificable centralizada en `Mi Perfil` (`app.py`, `index.html`)**:
+  - Fuente centralizada de versiones en backend expuesta en `GET /api/version` y `GET /api/health` (`web_version: 2.2.0`, `apk_version: 2.1.0`, `apk_version_code: 3`, `persistence_schema_version: 2`).
+  - Bloque discreto en la parte inferior del modal **Mi Perfil** (debajo de *Actualizar App / Limpiar Caché* y encima de *Cerrar sesión*) diferenciando explícitamente **Versión Web** y **Versión Android** (leyendo además la versión real instalada vía `AndroidMediaBridge.getBridgeStatusJson()` dentro del APK).
+- **Auditorías técnicas y regresión (`tests/test_prompt_studio_and_v220.py`)**:
+  - Auditoría técnica forense de calidad WAV de UdioAPI (0 créditos consumidos) documentando la cadena real actual (descarga MP3 + transcodificación FFmpeg a PCM 16-bit/44.1 kHz) y viabilidad futura para fase *Rodrix Hi-Fi*.
+  - Auditoría de reproducción Android Media3 sobre el APK 2.1.0 existente (`versionCode 3`, 8/8 pruebas unitarias JUnit aprobadas, sin recompilación innecesaria).
+  - Regresión completa verificada sobre Favoritos 2.1.1, Music Experience, Global Player y nueva suite v2.2.0 (Chrome y Edge).
+
 ## [2.1.1] - 2026-12-02
 
 ### Hotfix Favoritos y Persistencia Music Experience (sin requerir reinstalar APK 2.1.0)
