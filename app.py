@@ -59,19 +59,21 @@ try:
     import studio_store
     import hifi_audio_engine
     import album_export_engine
+    import multi_engine_registry
     import studio_router
 except ImportError as _studio_imp_err:
     print(f"[STUDIO] Aviso importando módulos Studio 3.0: {_studio_imp_err}")
     studio_store = None
     hifi_audio_engine = None
     album_export_engine = None
+    multi_engine_registry = None
     studio_router = None
 
 # Cargar variables de entorno en desarrollo local (en Render se inyectan en el entorno del contenedor)
 if not os.environ.get("RENDER"):
     load_dotenv()
 
-app = FastAPI(title="Rodrix Music Studio 3.0 - Create · Produce · Master · Listen", version="3.0.0")
+app = FastAPI(title="Rodrix Music Studio 3.1 - Create · Produce · Master · Listen", version="3.1.0")
 
 assets_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
 if os.path.exists(assets_dir):
@@ -2276,7 +2278,7 @@ _MUSIC_EXP_PENDING_MIN_DELAY = 60.0
 _MUSIC_EXP_SYNC_LOCK = None
 RODRIX_PRODUCT_NAME = "RODRIX MUSIC STUDIO"
 RODRIX_PRODUCT_SUBTITLE = "Create · Produce · Master · Listen"
-RODRIX_WEB_VERSION = "3.0.0"
+RODRIX_WEB_VERSION = "3.1.0"
 RODRIX_APK_VERSION_NAME = "2.1.0"
 RODRIX_APK_VERSION_CODE = 3
 
@@ -2825,6 +2827,8 @@ def _prepare_track_for_library_response(track: dict, task_lyrics_index: Optional
         out["is_instrumental"] = True
         if lyrics_equals_style:
             out["lyrics"] = ""
+        if multi_engine_registry is not None:
+            out = multi_engine_registry.enrich_track_engine_metadata(out)
         return out
 
     if lyrics_equals_style:
@@ -2841,6 +2845,8 @@ def _prepare_track_for_library_response(track: dict, task_lyrics_index: Optional
             out.setdefault("lyrics_mode", recovered.get("lyrics_mode", "custom"))
             out.setdefault("is_instrumental", False)
 
+    if multi_engine_registry is not None:
+        out = multi_engine_registry.enrich_track_engine_metadata(out)
     return out
 
 # Alias de compatibilidad hacia atrás
@@ -5143,12 +5149,30 @@ async def transform_audio(
     studio_console: str = Form("auto"),
     studio_mic: str = Form("auto"),
     style_context_json: str = Form(""),
+    engine_id: str = Form(""),
+    target_duration_sec: int = Form(0),
     current_user: str = Depends(get_current_user)
 ):
     try:
-        if not UDIO_API_KEY:
-            raise HTTPException(status_code=400, detail="Falta configurar UDIO_API_KEY")
-        model = validate_udio_model(model)
+        eff_engine_id = (
+            multi_engine_registry.resolve_engine_id(engine_id or None, model or None)
+            if multi_engine_registry is not None
+            else "udio_suno_v6"
+        )
+        is_chirp_engine = (
+            multi_engine_registry.is_udio_chirp_engine(eff_engine_id)
+            if multi_engine_registry is not None
+            else True
+        )
+        if is_chirp_engine:
+            if not UDIO_API_KEY:
+                raise HTTPException(status_code=400, detail="Falta configurar UDIO_API_KEY")
+            if multi_engine_registry is not None and engine_id and engine_id in multi_engine_registry.ENGINE_BY_ID:
+                model = multi_engine_registry.ENGINE_BY_ID[eff_engine_id]["model_id"]
+            model = validate_udio_model(model)
+        else:
+            spec_sel = multi_engine_registry.get_engine_spec(eff_engine_id)
+            model = spec_sel["model_id"]
 
         title = (title or "").strip()
         if not title:
@@ -5162,6 +5186,21 @@ async def transform_audio(
         norm_lm = (lyrics_mode or "custom").lower().strip()
         eff_is_instr = (norm_lm == "instrumental") or (not include_lyrics) or ((lyrics or "").strip().lower() == "[instrumental]")
         eff_is_auto = (norm_lm == "auto") and not eff_is_instr
+
+        if multi_engine_registry is not None:
+            has_ref_audio = bool((audio and not ignore_audio) or skeleton_file)
+            ok_me, me_errors, _ = multi_engine_registry.validate_generation_request(
+                eff_engine_id,
+                is_instrumental=eff_is_instr,
+                is_auto_lyrics=eff_is_auto,
+                lyrics=(lyrics or ""),
+                style=(style or ""),
+                has_audio_reference=has_ref_audio,
+                target_duration_sec=(target_duration_sec if target_duration_sec > 0 else None),
+            )
+            if not ok_me:
+                raise HTTPException(status_code=400, detail=me_errors[0])
+
         if not eff_is_instr and not eff_is_auto:
             clean_lyr = (lyrics or "").strip()
             if not clean_lyr:
@@ -5331,6 +5370,8 @@ async def transform_audio(
             "is_public_domain": is_public_domain,
             "audio_filename": audio_filename or "N/A",
             "model": model,
+            "engine_id": eff_engine_id,
+            "target_duration_sec": target_duration_sec if target_duration_sec > 0 else None,
             "studio_profiles": studio_selections,
             "created_at": now_ts
         }
@@ -5345,7 +5386,7 @@ async def transform_audio(
             style_influence, audio_influence, model, pronunciation, obfuscate, is_public_domain,
             target_bpm, hihat_mode, art_crash_toms, art_splash_ride, art_tom_grooves,
             art_bass_slap, art_bass_pickup, active_preset, lyrics_mode, preserve_original_audio,
-            studio_selections, parsed_style_context
+            studio_selections, parsed_style_context, eff_engine_id, target_duration_sec
         )
 
         return {"status": "started", "task_id": task_id}
@@ -6785,7 +6826,8 @@ async def run_transform_task(
     is_public_domain=False, target_bpm=0, hihat_mode="", art_crash_toms=None,
     art_splash_ride=None, art_tom_grooves=None, art_bass_slap=None,
     art_bass_pickup=None, active_preset="", lyrics_mode="custom",
-    preserve_original_audio=False, studio_selections=None, style_context=None
+    preserve_original_audio=False, studio_selections=None, style_context=None,
+    engine_id="", target_duration_sec=0
 ):
     def log_msg(msg):
         import datetime
@@ -7162,17 +7204,38 @@ async def run_transform_task(
         log_msg(f"Letra prefijo/primeras líneas: {final_lyrics[:120].strip()}...")
 
         try:
-            active_engine = get_music_engine() if get_music_engine else None
-            if active_engine:
-                log_msg(f"Ejecutando generación con motor: {active_engine.name} ({active_engine.engine_id})")
-                def _persist_wid(wid: str):
-                    if task_id in TASKS:
-                        TASKS[task_id]["work_id"] = wid
-                        TASKS[task_id]["provider_work_id"] = wid
-                        log_msg(f"Work ID asignado por proveedor y persistido en tarea: {wid}")
-                        save_task_persistent(task_id, TASKS[task_id])
-                        save_local_log()
+            gen_started_ts = time.time()
+            eff_engine_id = (
+                multi_engine_registry.resolve_engine_id(engine_id or None, model or None)
+                if multi_engine_registry is not None
+                else "udio_suno_v6"
+            )
+            engine_spec = (
+                multi_engine_registry.get_engine_spec(eff_engine_id)
+                if multi_engine_registry is not None
+                else {"commercial_name": "Suno V6", "version": model, "provider_id": "udioapi_pro", "provider_name": "UdioAPI Pro v2", "model_id": model, "pricing": {"credits_per_request": get_udio_model_credits(model)}}
+            )
+            use_chirp_flow = (
+                multi_engine_registry.is_udio_chirp_engine(eff_engine_id)
+                if multi_engine_registry is not None
+                else True
+            )
 
+            def _persist_wid(wid: str):
+                if task_id in TASKS:
+                    TASKS[task_id]["work_id"] = wid
+                    TASKS[task_id]["provider_work_id"] = wid
+                    log_msg(f"Work ID asignado por proveedor y persistido en tarea: {wid}")
+                    save_task_persistent(task_id, TASKS[task_id])
+                    save_local_log()
+
+            if use_chirp_flow:
+                if target_duration_sec and 10 <= int(target_duration_sec) <= 360 and payload.get("custom_mode") and not upload_url:
+                    payload["duration"] = int(target_duration_sec)
+                active_engine = get_music_engine() if get_music_engine else None
+                if not active_engine:
+                    raise Exception("No hay un motor musical disponible en el sistema.")
+                log_msg(f"Ejecutando generación con motor: {engine_spec['commercial_name']} ({eff_engine_id} / {payload.get('model')})")
                 tracks = await active_engine.generate_and_poll(
                     task_id=task_id,
                     payload=payload,
@@ -7183,7 +7246,31 @@ async def run_transform_task(
                     on_work_id=_persist_wid
                 )
             else:
-                raise Exception("No hay un motor musical disponible en el sistema.")
+                adapter = multi_engine_registry.get_adapter_for_engine(eff_engine_id)
+                if not adapter:
+                    raise Exception(f"Adaptador no disponible para el motor '{eff_engine_id}'.")
+                log_msg(f"Ejecutando generación Multi-Engine: {engine_spec['commercial_name']} ({engine_spec['provider_name']} / {engine_spec['model_id']})")
+                tracks = await adapter.generate(
+                    task_id=task_id,
+                    engine_spec=engine_spec,
+                    title=title,
+                    style=clean_positive_style,
+                    lyrics=final_lyrics,
+                    is_instrumental=is_instrumental,
+                    is_auto_lyrics=is_auto_lyrics,
+                    exclude_styles=provider_tags_str or exclude_styles,
+                    vocal_gender=vocal_gender,
+                    target_duration_sec=(int(target_duration_sec) if target_duration_sec else None),
+                    upload_url=upload_url,
+                    tracks_dir=TRACKS_DIR,
+                    log_msg=log_msg,
+                    is_task_cancelled=lambda: TASKS.get(task_id, {}).get("status") == "CANCELLED",
+                    on_work_id=_persist_wid,
+                )
+
+            gen_elapsed_sec = round(max(0.1, time.time() - gen_started_ts), 2)
+            if task_id in TASKS:
+                TASKS[task_id]["generation_time_sec"] = gen_elapsed_sec
 
             final_tracks = []
             for t in tracks:
@@ -7191,16 +7278,24 @@ async def run_transform_task(
                     tid = t.get("id") or t.get("task_id")
                     ttitle = t.get("title", title)
                     taudio = t.get("audio_url") or t.get("url") or t.get("song_path")
+                    tlocal = t.get("local_audio_path")
+                    tformat = str(t.get("audio_format") or ("wav" if (tlocal and str(tlocal).lower().endswith(".wav")) else "mp3")).lower()
                     timage = t.get("image_url") or t.get("image_path")
                     tduration = t.get("duration", 0)
                     tstatus = t.get("status", "SUCCESS")
 
-                    if taudio:
+                    if taudio or tlocal:
                         log_msg(f"Guardando copia permanente para {ttitle}...")
-                        taudio_cached = await cache_track_audio(tid, taudio)
+                        if tlocal and os.path.exists(tlocal):
+                            local_track_file = tlocal
+                            taudio_cached = f"/tracks/{os.path.basename(tlocal)}"
+                        else:
+                            taudio_cached = await cache_track_audio(tid, taudio)
+                            local_track_file = os.path.join(TRACKS_DIR, f"{tid}.{tformat}")
+                            if not os.path.exists(local_track_file):
+                                local_track_file = os.path.join(TRACKS_DIR, f"{tid}.mp3")
 
                         # Subir respaldo a la nube Catbox para persistencia garantizada
-                        local_track_file = os.path.join(TRACKS_DIR, f"{tid}.mp3")
                         cloud_backup = None
                         if os.path.exists(local_track_file) and os.path.getsize(local_track_file) > 1000:
                             try:
@@ -7216,11 +7311,15 @@ async def run_transform_task(
                             custom_lyrics=(final_lyrics if (final_lyrics and not is_auto_lyrics) else lyrics),
                             style_text=style,
                         )
+                        reported_model = str(t.get("model_reported") or t.get("model_name") or model)
+                        prov_cat = str(t.get("provenance_hint") or ("verified_lossless_original" if tformat == "wav" and engine_spec.get("supports_direct_wav") else "compressed_original"))
+                        credits_est = (engine_spec.get("pricing") or {}).get("credits_per_request")
+                        credits_used = t.get("credits_consumed") if t.get("credits_consumed") is not None else credits_est
                         track_info = {
                             "id": tid,
                             "title": ttitle,
                             "audio_url": taudio_cached,
-                            "raw_audio_url": taudio,
+                            "raw_audio_url": taudio or taudio_cached,
                             "provider_work_id": str(TASKS.get(task_id, {}).get("work_id") or TASKS.get(task_id, {}).get("provider_work_id") or ""),
                             "provider_audio_id": str(t.get("audio_id") or t.get("id") or ""),
                             "cloud_backup": cloud_backup,
@@ -7232,6 +7331,20 @@ async def run_transform_task(
                             "lyrics_mode": persisted_lyrics_mode,
                             "style": style,
                             "model": model,
+                            "model_version": engine_spec.get("version", model),
+                            "engine_id": eff_engine_id,
+                            "engine_requested": engine_spec.get("commercial_name", model),
+                            "engine_reported": reported_model,
+                            "provider_id": engine_spec.get("provider_id", "udioapi_pro"),
+                            "provider_name": engine_spec.get("provider_name", "UdioAPI Pro v2"),
+                            "original_format": tformat,
+                            "audio_quality": prov_cat,
+                            "provenance_category": prov_cat,
+                            "credits_estimated": credits_est,
+                            "credits_consumed": credits_used,
+                            "generation_time_sec": gen_elapsed_sec,
+                            "generated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                            "created_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
                             "vocal_gender": vocal_gender,
                             "weirdness": weirdness,
                             "style_influence": style_influence,
@@ -8124,6 +8237,9 @@ async def api_health_check():
             "FAL_KEY": bool(os.environ.get("FAL_KEY", "").strip()),
             "GEMINI_API_KEY": bool(os.environ.get("GEMINI_API_KEY", "").strip()),
             "GROQ_API_KEY": bool(os.environ.get("GROQ_API_KEY", "").strip()),
+            "ELEVENLABS_API_KEY": bool(os.environ.get("ELEVENLABS_API_KEY", "").strip()),
+            "MUREKA_API_KEY": bool(os.environ.get("MUREKA_API_KEY", "").strip()),
+            "GOOGLE_CLOUD_PROJECT": bool(os.environ.get("GOOGLE_CLOUD_PROJECT", "").strip()),
             "GOOGLE_CLIENT_SECRET": bool(os.environ.get("GOOGLE_CLIENT_SECRET", "").strip()),
             "GOOGLE_DRIVE_REFRESH_TOKEN": bool(os.environ.get("GOOGLE_DRIVE_REFRESH_TOKEN", "").strip()),
         },
@@ -8171,8 +8287,14 @@ async def api_health_check():
                 "hifi": hifi_audio_engine is not None,
                 "album_studio": album_export_engine is not None,
                 "discography": STUDIO_STORE is not None,
+                "multi_engine": multi_engine_registry is not None,
             },
         },
+        "multi_engine": (
+            multi_engine_registry.get_multi_engine_health_summary()
+            if multi_engine_registry is not None
+            else {"enabled": False}
+        ),
         "music_experience": {
             "enabled": MUSIC_EXPERIENCE_STORE is not None,
             "store_ready": bool(
@@ -9374,6 +9496,46 @@ async def api_serve_amp_preview_audio(filename: str):
     return FileResponse(path=full_p, media_type="audio/mpeg", filename=clean_name)
 
 
+def _launch_comparison_engine_task(
+    *,
+    background_tasks: BackgroundTasks,
+    owner_email: str,
+    engine_id: str,
+    title: str,
+    style: str,
+    lyrics: str,
+    is_instrumental: bool = False,
+    vocal_gender: str = "random",
+    exclude_styles: str = "",
+) -> dict:
+    spec = multi_engine_registry.get_engine_spec(engine_id)
+    tid = str(uuid.uuid4())
+    now_ts = time.time()
+    TASKS[tid] = {
+        "id": tid,
+        "owner_email": owner_email.strip().lower(),
+        "status": "IN_PROGRESS",
+        "title": title,
+        "logs": "",
+        "tracks": [],
+        "detail": "",
+        "model": spec["model_id"],
+        "engine_id": engine_id,
+        "created_at": now_ts,
+    }
+    save_task_persistent(tid, TASKS[tid])
+    background_tasks.add_task(
+        run_transform_task,
+        tid, style, lyrics, title, None, None, True,
+        (not is_instrumental), False, exclude_styles, vocal_gender, 25,
+        50, 25, spec["model_id"], "", False, False,
+        0, "", None, None, None, None, None, "",
+        ("instrumental" if is_instrumental else "custom"), False, None, None,
+        engine_id, 0,
+    )
+    return {"task_id": tid, "engine_id": engine_id, "model": spec["model_id"]}
+
+
 if studio_router is not None and STUDIO_STORE is not None:
     STUDIO_STORE.ensure_schema()
     app.include_router(
@@ -9390,6 +9552,8 @@ if studio_router is not None and STUDIO_STORE is not None:
             udio_api_key_getter=lambda: os.environ.get("UDIO_API_KEY", UDIO_API_KEY or "").strip(),
             schedule_studio_drive_sync_fn=_schedule_studio_drive_sync,
             music_experience_store=MUSIC_EXPERIENCE_STORE,
+            tasks_ref=TASKS,
+            launch_engine_task_fn=_launch_comparison_engine_task,
         )
     )
 

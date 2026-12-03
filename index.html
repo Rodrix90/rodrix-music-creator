@@ -3871,7 +3871,7 @@ html, body {
 }
 
 </style>
-<link rel="stylesheet" href="/assets/studio_v3.css?v=3.0.0">
+<link rel="stylesheet" href="/assets/studio_v3.css?v=3.1.0">
 </head>
 <body>
 <div class="app">
@@ -3951,7 +3951,7 @@ html, body {
   </aside>
 
   <!-- CENTER -->
-  <main class="center">
+  <main class="center" tabindex="-1">
     <div class="center-inner">
       <!-- VISTA 0: DASHBOARD PRINCIPAL — RODRIX MUSIC STUDIO -->
       <div id="view-dashboard" class="view-panel">
@@ -4021,23 +4021,15 @@ html, body {
         </div>
 
         <form class="form-card" id="genForm" autocomplete="off">
-          <!-- MOTOR DE PRODUCCIÓN MUSICAL (IA UDIO) -->
-          <div class="field" style="margin-bottom:12px">
-            <div class="label" style="display:flex;align-items:center;justify-content:space-between">
-              <span>⚡ Motor de Producción Musical</span>
-              <span id="engineBadgeInfo" style="font-size:10.5px;color:#A78BFA;font-weight:600">Voz Cantada & Banda IA</span>
-            </div>
-            <div id="engineSelectorGrid">
-              <div class="engine-card active" id="engineCardUdio" style="background:#181824;border:1px solid var(--accent);border-radius:10px;padding:9px 12px;display:flex;align-items:center;gap:10px">
-                <i class="ph ph-sparkle" style="color:#A78BFA;font-size:18px;flex-shrink:0"></i>
-                <div>
-                  <div style="font-weight:800;font-size:12px;color:#fff;display:flex;align-items:center;gap:6px">
-                    IA Musical Completa (Udio)
-                  </div>
-                  <div style="font-size:10px;color:var(--muted);margin-top:2px">
-                    Voz cantada, coro y banda generativa. Consume créditos Udio.
-                  </div>
+          <!-- MOTOR DE INTELIGENCIA MUSICAL (RODRIX MULTI-ENGINE) -->
+          <div id="multiEngineHost" class="field" style="margin-bottom:10px">
+            <div class="me-shell">
+              <div class="me-header">
+                <div class="me-header-title">
+                  <i class="ph ph-cpu" style="color:#818CF8;font-size:17px"></i>
+                  <span>Motor de Inteligencia Musical</span>
                 </div>
+                <span class="me-balance-pill" id="meLiveBalancePill"><i class="ph ph-spinner spinning"></i> Cargando motores...</span>
               </div>
             </div>
           </div>
@@ -5006,7 +4998,7 @@ html, body {
           </div>
           <div class="field">
             <label class="label" for="modelInput">IA Model</label>
-            <select id="modelInput">
+            <select id="modelInput" onchange="window.RodrixMultiEngine && window.RodrixMultiEngine.syncFromLegacyModelSelect(this.value)">
               <option value="chirp-v6" selected>chirp-v6 (12 cr - Flagship)</option>
               <option value="chirp-v6-mini">chirp-v6-mini (10 cr - Rápido)</option>
               <option value="chirp-v6-wild">chirp-v6-wild (12 cr - Experimental)</option>
@@ -5142,6 +5134,8 @@ html, body {
             </div>
           </div>
         </details>
+
+        <div id="multiEngineComparatorHost"></div>
 
         <div class="actions">
           <button type="submit" class="btn-main" id="submitBtn"><i class="ph ph-sparkle"></i> <span id="submitBtnText">Generar canción con IA (Udio)</span></button>
@@ -6039,6 +6033,31 @@ html, body {
             <button type="button" class="lib-filter-chip" data-category="voiceover" onclick="setLibCategoryFilter('voiceover', this)">🎙️ Voz en Off</button>
             <button type="button" class="lib-filter-chip" data-category="instrumental" onclick="setLibCategoryFilter('instrumental', this)">🎹 Instrumentales</button>
             <button type="button" class="lib-filter-chip" data-category="album" onclick="setLibCategoryFilter('album', this)">💿 Álbumes 1H</button>
+          </div>
+          <div class="me-lib-filters" id="libMultiEngineFilters">
+            <select id="libFilterProvider" aria-label="Filtrar por proveedor" onchange="onLibSearchOrFilterChange()"><option value="">Proveedor: Todos</option></select>
+            <select id="libFilterEngine" aria-label="Filtrar por motor" onchange="onLibSearchOrFilterChange()"><option value="">Motor: Todos</option></select>
+            <select id="libFilterModel" aria-label="Filtrar por modelo" onchange="onLibSearchOrFilterChange()"><option value="">Modelo: Todos</option></select>
+            <select id="libFilterQuality" aria-label="Filtrar por calidad" onchange="onLibSearchOrFilterChange()">
+              <option value="">Calidad: Todas</option>
+              <option value="verified_lossless_original">Original sin pérdidas</option>
+              <option value="provider_wav">WAV del proveedor</option>
+              <option value="professional_master">Master profesional</option>
+              <option value="compressed_original">Original comprimido</option>
+            </select>
+            <select id="libFilterFormat" aria-label="Filtrar por formato" onchange="onLibSearchOrFilterChange()">
+              <option value="">Formato: Todos</option>
+              <option value="mp3">MP3</option>
+              <option value="wav">WAV</option>
+              <option value="flac">FLAC</option>
+              <option value="m4a">M4A</option>
+            </select>
+            <select id="libFilterDate" aria-label="Filtrar por fecha" onchange="onLibSearchOrFilterChange()">
+              <option value="">Fecha: Todas</option>
+              <option value="today">Hoy</option>
+              <option value="7d">Últimos 7 días</option>
+              <option value="30d">Últimos 30 días</option>
+            </select>
           </div>
         </div>
 
@@ -7252,9 +7271,9 @@ function showView(viewName) {
   Object.keys(views).forEach(k => {
     if (views[k]) views[k].style.display = (k === viewName) ? 'flex' : 'none';
   });
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  window.scrollTo(0, 0);
   const centerEl = document.querySelector('.center');
-  if (centerEl) centerEl.scrollTo({ top: 0, behavior: 'smooth' });
+  if (centerEl) centerEl.scrollTop = 0;
 
   // Marcar activo en el sidebar de escritorio
   document.querySelectorAll('.nav a').forEach(a => a.classList.remove('active'));
@@ -7268,6 +7287,9 @@ function showView(viewName) {
 
   if (viewName === 'dashboard' && window.RodrixStudioDashboard) {
     window.RodrixStudioDashboard.load();
+  }
+  if (viewName === 'crear' && window.RodrixMultiEngine) {
+    window.RodrixMultiEngine.load();
   }
   if (viewName === 'hifi' && window.RodrixHiFi) {
     window.RodrixHiFi.load();
@@ -10382,9 +10404,19 @@ function buildGenerationStylePayload(opts = {}) {
 $('genForm').addEventListener('submit', async e => {
   e.preventDefault();
   if ($('submitBtn').disabled) return;
+  if (window.RodrixMultiEngine) {
+    const selEng = window.RodrixMultiEngine.getSelectedEngine();
+    if (selEng && !selEng.can_generate) {
+      showToast(`${selEng.commercial_name} no está disponible (${selEng.status_label}). Seleccioná un motor operativo.`, 'err');
+      return;
+    }
+  }
 
   const built = buildGenerationStylePayload({ forPreview: false });
   const fd = built.fd;
+  if (window.RodrixMultiEngine) {
+    window.RodrixMultiEngine.appendToFormData(fd);
+  }
   const finalExclude = built.finalExclude;
   fd.append('preserve_original_audio', ($('chkPreserveOriginalAudio') && $('chkPreserveOriginalAudio').checked) ? 'true' : 'false');
   const clientOpId = 'op_' + Date.now() + '_' + Math.random().toString(36).substring(2, 9);
@@ -10649,6 +10681,7 @@ function buildLibraryTrackCardHtml(t, opts = {}) {
         <div class="t-meta">
           <span><i class="ph ph-clock" style="font-size:11px;"></i> ${fmtDur(t.duration)}</span>
           <span class="tag">Master Pro</span>
+          ${t.engine_requested ? `<span class="me-track-badge" title="${esc(t.provider_name || '')} · ${esc(t.engine_reported || t.model || '')}"><i class="ph ph-cpu"></i> ${esc(t.engine_requested)}</span>` : ''}
           ${(t.is_instrumental === true || /instrumental/i.test(t.title)) ? '<span class="tag" style="background:rgba(16,185,129,0.18);color:#6EE7B7;border-color:rgba(16,185,129,0.3);">Instrumental</span>' : ''}
           ${showDriveBadge ? '<span class="tag" style="background:rgba(34,197,94,0.12);color:#4ade80;border-color:rgba(34,197,94,0.3);"><i class="ph ph-cloud-check"></i> Drive 5TB</span>' : ''}
         </div>
@@ -10689,6 +10722,9 @@ function renderLibrary(tracks){
   const l = $('libList');
   l._tracks = tracks;
   l._allTracks = [...tracks];
+  if (typeof populateLibraryEngineFilterOptions === 'function') {
+    populateLibraryEngineFilterOptions(tracks);
+  }
   if (window.GlobalAudioController) {
     window.GlobalAudioController.syncLibraryTracks(tracks);
   }
@@ -17621,9 +17657,29 @@ function clearLibSearch() {
   onLibSearchOrFilterChange();
 }
 
+function populateLibraryEngineFilterOptions(allTracks) {
+  const fill = (selId, label, getter) => {
+    const sel = $(selId);
+    if (!sel) return;
+    const prev = sel.value;
+    const vals = Array.from(new Set((allTracks || []).map(getter).filter(Boolean))).sort();
+    sel.innerHTML = `<option value="">${label}: Todos</option>` + vals.map(v => `<option value="${esc(v)}">${esc(v)}</option>`).join('');
+    if (vals.includes(prev)) sel.value = prev;
+  };
+  fill('libFilterProvider', 'Proveedor', t => t.provider_name || '');
+  fill('libFilterEngine', 'Motor', t => t.engine_requested || '');
+  fill('libFilterModel', 'Modelo', t => t.engine_reported || t.model || '');
+}
+
 function onLibSearchOrFilterChange() {
   const query = $('libSearchInput') ? $('libSearchInput').value.trim().toLowerCase() : '';
   const sortMode = $('libSortSelect') ? $('libSortSelect').value : 'recent';
+  const fProv = $('libFilterProvider') ? $('libFilterProvider').value : '';
+  const fEng = $('libFilterEngine') ? $('libFilterEngine').value : '';
+  const fMod = $('libFilterModel') ? $('libFilterModel').value : '';
+  const fQual = $('libFilterQuality') ? $('libFilterQuality').value : '';
+  const fFmt = $('libFilterFormat') ? $('libFilterFormat').value : '';
+  const fDate = $('libFilterDate') ? $('libFilterDate').value : '';
 
   if ($('btnClearLibSearch')) {
     $('btnClearLibSearch').style.display = query ? 'block' : 'none';
@@ -17633,6 +17689,9 @@ function onLibSearchOrFilterChange() {
   if (!l || !l._allTracks) {
     if (l && l._tracks) l._allTracks = [...l._tracks];
     else return;
+  }
+  if ($('libFilterProvider') && $('libFilterProvider').options.length <= 1 && l._allTracks.length) {
+    populateLibraryEngineFilterOptions(l._allTracks);
   }
 
   let filtered = [...l._allTracks];
@@ -17648,13 +17707,32 @@ function onLibSearchOrFilterChange() {
     filtered = filtered.filter(t => /álbum|album|1 hora|1h|vigilia/i.test(t.title));
   }
 
+  // Apply Multi-Engine Metadata Filters (Proveedor, Motor, Modelo, Calidad, Formato, Fecha)
+  if (fProv) filtered = filtered.filter(t => (t.provider_name || '') === fProv);
+  if (fEng) filtered = filtered.filter(t => (t.engine_requested || '') === fEng);
+  if (fMod) filtered = filtered.filter(t => (t.engine_reported || t.model || '') === fMod);
+  if (fQual) filtered = filtered.filter(t => (t.audio_quality || t.provenance_category || 'compressed_original') === fQual);
+  if (fFmt) filtered = filtered.filter(t => String(t.original_format || 'mp3').toLowerCase() === fFmt);
+  if (fDate) {
+    const nowMs = Date.now();
+    const maxAgeMs = fDate === 'today' ? 86400000 : (fDate === '7d' ? 7 * 86400000 : 30 * 86400000);
+    filtered = filtered.filter(t => {
+      const raw = t.generated_at || t.created_at || t.updated_at;
+      if (!raw) return false;
+      const ts = typeof raw === 'number' ? (raw > 1e12 ? raw : raw * 1000) : Date.parse(raw);
+      return Number.isFinite(ts) && (nowMs - ts) <= maxAgeMs;
+    });
+  }
+
   // Apply Text Search Query
   if (query) {
     filtered = filtered.filter(t => {
       const title = (t.title || '').toLowerCase();
-      const prompt = (t.prompt || '').toLowerCase();
+      const prompt = (t.prompt || t.style || '').toLowerCase();
       const lyrics = (t.lyrics || '').toLowerCase();
-      return title.includes(query) || prompt.includes(query) || lyrics.includes(query);
+      const eng = (t.engine_requested || '').toLowerCase();
+      const prov = (t.provider_name || '').toLowerCase();
+      return title.includes(query) || prompt.includes(query) || lyrics.includes(query) || eng.includes(query) || prov.includes(query);
     });
   }
 
@@ -18362,7 +18440,7 @@ if (typeof loadAppVersionInfo === 'function') {
 }
 
 </script>
-<script src="/assets/studio_v3.js?v=3.0.0"></script>
+<script src="/assets/studio_v3.js?v=3.1.0"></script>
 <script>
 (function() {
   function bootStudio3() {

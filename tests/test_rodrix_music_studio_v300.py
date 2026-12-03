@@ -425,7 +425,7 @@ class TestRodrixMusicStudioEndToEndAPI(unittest.TestCase):
         r_dash = self.client.get("/api/studio/dashboard")
         self.assertEqual(r_dash.status_code, 200)
         self.assertEqual(r_dash.json()["product"], "RODRIX MUSIC STUDIO")
-        self.assertEqual(r_dash.json()["version"], "3.0.0")
+        self.assertEqual(r_dash.json()["version"], "3.1.0")
         self.assertGreaterEqual(r_dash.json()["stats"]["published_productions"], 2)
 
         # 11. Duplicar proyecto, archivar edición y eliminar publicación interna preservando canciones
@@ -479,8 +479,8 @@ class TestStudio300FrontendContracts(unittest.TestCase):
             'id="view-albums"',
             'id="view-discography"',
             'id="mxQualitySelect"',
-            "/assets/studio_v3.css?v=3.0.0",
-            "/assets/studio_v3.js?v=3.0.0",
+            "/assets/studio_v3.css?v=3.1.0",
+            "/assets/studio_v3.js?v=3.1.0",
         ):
             self.assertIn(marker, self.html, f"Falta marcador Studio 3.0: {marker}")
 

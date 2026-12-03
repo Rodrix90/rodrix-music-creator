@@ -33,6 +33,7 @@ from starlette.background import BackgroundTask
 
 import album_export_engine as alb_exp
 import hifi_audio_engine as hifi
+import multi_engine_registry as mengine
 import studio_store
 
 MAX_AUDIO_UPLOAD_BYTES = 85 * 1024 * 1024  # 85 MB seguro en Render
@@ -69,6 +70,8 @@ def create_studio_router(
     udio_api_key_getter: Callable[[], str],
     schedule_studio_drive_sync_fn: Callable[[bool, str], None],
     music_experience_store: Any = None,
+    tasks_ref: Optional[Dict[str, Any]] = None,
+    launch_engine_task_fn: Optional[Callable[..., Any]] = None,
 ) -> APIRouter:
     router = APIRouter(tags=["Rodrix Music Studio 3.0"])
 
@@ -259,7 +262,7 @@ def create_studio_router(
         qualities_seen = set()
         for at in album.get("tracks") or []:
             tid = at["track_id"]
-            lib_tr = lib_map.get(tid) or {}
+            lib_tr = mengine.enrich_track_engine_metadata(lib_map.get(tid) or {})
             t_assets = assets_by_track.get(tid, [])
             sel_asset = assets_by_id.get(at.get("selected_asset_id") or "")
             mas_asset = assets_by_id.get(at.get("master_asset_id") or "")
@@ -274,6 +277,11 @@ def create_studio_router(
                 "title": lib_tr.get("title") or f"Pista {tid}",
                 "image_url": lib_tr.get("image_url") or "",
                 "lyrics": lib_tr.get("lyrics") or "",
+                "engine_id": lib_tr.get("engine_id") or "",
+                "engine_requested": lib_tr.get("engine_requested") or "",
+                "engine_reported": lib_tr.get("engine_reported") or "",
+                "provider_name": lib_tr.get("provider_name") or "",
+                "model": lib_tr.get("model") or "",
                 "duration_sec": round(dur, 2),
                 "available": bool(lib_tr or active_asset),
                 "audio_url": (f"/api/hifi/assets/{active_asset['asset_id']}/stream" if active_asset else lib_tr.get("audio_url") or f"/api/audio_file/{tid}"),
@@ -341,7 +349,7 @@ def create_studio_router(
             content={
                 "product": "RODRIX MUSIC STUDIO",
                 "subtitle": "Create · Produce · Master · Listen",
-                "version": "3.0.0",
+                "version": "3.1.0",
                 "stats": {
                     "total_tracks": len(lib),
                     "favorites_count": fav_count,
@@ -433,6 +441,7 @@ def create_studio_router(
 
         wav_elig = hifi.check_track_wav_eligibility(track, bool(udio_api_key_getter()))
         has_provider_wav = any(a["provenance_category"] in ("provider_wav", "verified_lossless_original") for a in assets)
+        enr_track = mengine.enrich_track_engine_metadata(track)
 
         return JSONResponse(
             content={
@@ -445,6 +454,17 @@ def create_studio_router(
                     "audio_url": track.get("audio_url") or f"/api/audio_file/{track['id']}",
                     "gdrive_backed": bool(track.get("gdrive_id")),
                     "persistence_status": track.get("persistence_status") or "UNKNOWN",
+                    "engine_id": enr_track.get("engine_id") or "",
+                    "engine_requested": enr_track.get("engine_requested") or "",
+                    "engine_reported": enr_track.get("engine_reported") or "",
+                    "provider_id": enr_track.get("provider_id") or "",
+                    "provider_name": enr_track.get("provider_name") or "",
+                    "model": enr_track.get("model") or "",
+                    "model_version": enr_track.get("model_version") or "",
+                    "original_format": enr_track.get("original_format") or "mp3",
+                    "credits_consumed": enr_track.get("credits_consumed"),
+                    "generated_at": enr_track.get("generated_at") or enr_track.get("created_at") or "",
+                    "style": enr_track.get("style") or "",
                 },
                 "assets": [
                     {
@@ -1942,5 +1962,328 @@ def create_studio_router(
             return {"ok": final_job["status"] == "completed", "job": safe_job}
         asyncio.create_task(_run_export_job(email, job["export_id"], snap, snap_tracks, opts))
         return {"ok": True, "job": {k: v for k, v in job.items() if k != "output_path"}}
+
+    # =========================================================================
+    # 5. RODRIX MULTI-ENGINE — CATÁLOGO, SALDO, COSTOS Y COMPARADOR DE MOTORES
+    # =========================================================================
+
+    def _enrich_comparison_view(email: str, comp: Dict[str, Any]) -> Dict[str, Any]:
+        if not comp:
+            return comp
+        out = dict(comp)
+        accessible = {str(t.get("id")): t for t in _get_authorized_library(email) if isinstance(t, dict) and t.get("id")}
+        enriched_entries = []
+        changed = False
+        for entry in (out.get("entries") or []):
+            if not isinstance(entry, dict):
+                continue
+            e = dict(entry)
+            tid = str(e.get("track_id") or "").strip()
+            task_id = str(e.get("task_id") or "").strip()
+            # Sincronizar automáticamente estado desde TASKS en memoria si existe
+            if task_id and tasks_ref is not None and task_id in tasks_ref:
+                tk = tasks_ref[task_id]
+                tk_st = str(tk.get("status") or "").upper()
+                if tk_st == "COMPLETED" and tk.get("tracks"):
+                    t0 = tk["tracks"][0]
+                    if not tid and t0.get("id"):
+                        tid = str(t0["id"])
+                        e["track_id"] = tid
+                        changed = True
+                    if tk.get("generation_time_sec") is not None and not e.get("generation_time_sec"):
+                        e["generation_time_sec"] = tk.get("generation_time_sec")
+                        changed = True
+                    if e.get("status") != "completed":
+                        e["status"] = "completed"
+                        changed = True
+                elif tk_st in ("ERROR", "FAILED", "CANCELLED"):
+                    e["status"] = "failed"
+                    e["error"] = str(tk.get("detail") or "Error en generación")
+                    changed = True
+
+            # Adjuntar métricas técnicas reales desde biblioteca + Rodrix Hi-Fi
+            tech: Dict[str, Any] = {}
+            if tid and tid in accessible:
+                trk = mengine.enrich_track_engine_metadata(accessible[tid])
+                e["track_title"] = trk.get("title") or e.get("track_title") or ""
+                e["audio_url"] = trk.get("audio_url") or ""
+                e["generation_time_sec"] = e.get("generation_time_sec") or trk.get("generation_time_sec")
+                e["model_reported"] = trk.get("engine_reported") or trk.get("model") or ""
+                e["credits_consumed"] = trk.get("credits_consumed")
+                assets = store.list_audio_assets(email, tid)
+                orig = next((a for a in assets if a.get("is_immutable_original")), assets[0] if assets else None)
+                an = store.get_audio_analysis(email, orig["asset_id"]) if orig else store.get_latest_track_analysis(email, tid)
+                tech = {
+                    "duration_sec": (orig or {}).get("duration_sec") or trk.get("duration") or 0,
+                    "format": (orig or {}).get("format") or trk.get("original_format") or "mp3",
+                    "codec": (orig or {}).get("codec") or "",
+                    "sample_rate": (orig or {}).get("sample_rate") or 0,
+                    "bitrate_kbps": round(float((orig or {}).get("bitrate_kbps") or 0), 1) if (orig or {}).get("bitrate_kbps") else 0,
+                    "lufs": (an or {}).get("integrated_lufs"),
+                    "true_peak_dbtp": (an or {}).get("true_peak_dbtp"),
+                    "lra": (an or {}).get("lra"),
+                    "provenance_category": (orig or {}).get("provenance_category") or trk.get("audio_quality") or "compressed_original",
+                    "provenance_label": studio_store.PROVENANCE_LABELS_ES.get(
+                        (orig or {}).get("provenance_category") or trk.get("audio_quality") or "compressed_original",
+                        "Original comprimido",
+                    ),
+                    "has_analysis": bool(an),
+                }
+                e["technical"] = tech
+            enriched_entries.append(e)
+        if changed:
+            store.update_engine_comparison(email, out["comparison_id"], entries=enriched_entries)
+        out["entries"] = enriched_entries
+        return out
+
+    @router.get("/api/engines/catalog")
+    async def api_engines_catalog(current_user: Any = Depends(get_current_user_dep)):
+        _ = _extract_email(current_user)
+        return JSONResponse(
+            content={
+                "ok": True,
+                "default_engine_id": mengine.DEFAULT_ENGINE_ID,
+                "engines": mengine.list_all_engines_public(),
+                "status_labels": mengine.STATUS_LABELS_ES,
+                "rating_criteria": [
+                    {"key": k, "label": lbl} for k, lbl in mengine.SUBJECTIVE_RATING_CRITERIA
+                ],
+            },
+            headers={"Cache-Control": "no-store, no-cache, must-revalidate"},
+        )
+
+    @router.get("/api/engines/balance")
+    async def api_engines_balance(
+        refresh: bool = Query(False),
+        current_user: Any = Depends(get_current_user_dep),
+    ):
+        _ = _extract_email(current_user)
+        balances = await mengine.query_provider_balances(force_refresh=refresh)
+        return JSONResponse(
+            content={"ok": True, "balances": balances},
+            headers={"Cache-Control": "no-store, no-cache, must-revalidate"},
+        )
+
+    @router.post("/api/engines/estimate")
+    async def api_engines_estimate(
+        payload: Dict[str, Any] = Body(...),
+        current_user: Any = Depends(get_current_user_dep),
+    ):
+        _ = _extract_email(current_user)
+        engine_ids = payload.get("engine_ids") or []
+        if isinstance(engine_ids, str):
+            engine_ids = [engine_ids]
+        if not engine_ids:
+            engine_ids = [mengine.DEFAULT_ENGINE_ID]
+        dur_min = float(payload.get("duration_minutes") or 3.0)
+        include_wav = bool(payload.get("include_wav", False))
+        est = mengine.estimate_generation_cost(engine_ids, duration_minutes=dur_min, include_wav=include_wav)
+
+        # Evaluar compatibilidad de parámetros si se adjuntaron
+        compat_checks = {}
+        for eid in engine_ids:
+            reid = mengine.resolve_engine_id(eid)
+            ok_req, errs, warns = mengine.validate_generation_request(
+                reid,
+                is_instrumental=bool(payload.get("is_instrumental", False)),
+                is_auto_lyrics=bool(payload.get("is_auto_lyrics", False)),
+                lyrics=str(payload.get("lyrics") or ""),
+                style=str(payload.get("style") or ""),
+                has_audio_reference=bool(payload.get("has_audio_reference", False)),
+                target_duration_sec=int(payload.get("target_duration_sec") or 0) or None,
+            )
+            compat_checks[reid] = {"ok": ok_req, "errors": errs, "warnings": warns}
+
+        return JSONResponse(
+            content={"ok": True, "estimate": est, "compatibility_checks": compat_checks},
+            headers={"Cache-Control": "no-store, no-cache, must-revalidate"},
+        )
+
+    @router.get("/api/engines/comparisons")
+    async def api_list_engine_comparisons(current_user: Any = Depends(get_current_user_dep)):
+        email = _extract_email(current_user)
+        items = [
+            _enrich_comparison_view(email, c)
+            for c in store.list_engine_comparisons(email, limit=30)
+        ]
+        return {"ok": True, "comparisons": items}
+
+    @router.post("/api/engines/comparisons")
+    async def api_create_engine_comparison(
+        background_tasks: BackgroundTasks,
+        payload: Dict[str, Any] = Body(...),
+        current_user: Any = Depends(get_current_user_dep),
+    ):
+        email = _extract_email(current_user)
+        raw_eids = payload.get("engine_ids") or []
+        if not isinstance(raw_eids, list) or len(raw_eids) < 2:
+            raise HTTPException(status_code=400, detail="Seleccioná al menos 2 motores musicales para crear una comparación.")
+        clean_eids: List[str] = []
+        for raw in raw_eids:
+            eid = mengine.resolve_engine_id(str(raw))
+            if eid not in clean_eids:
+                clean_eids.append(eid)
+        if len(clean_eids) < 2:
+            raise HTTPException(status_code=400, detail="Debes elegir al menos 2 motores distintos para comparar.")
+
+        title = str(payload.get("title") or "Comparación Multi-Engine").strip()[:100]
+        style = str(payload.get("style") or "").strip()
+        lyrics = str(payload.get("lyrics") or "").strip()
+        is_instr = bool(payload.get("is_instrumental", False))
+        launch_tasks = bool(payload.get("launch_tasks", False))
+        confirm_cost = bool(payload.get("confirm_total_cost", False))
+
+        est = mengine.estimate_generation_cost(clean_eids, duration_minutes=float(payload.get("duration_minutes") or 3.0))
+
+        # Si se solicita lanzar generaciones reales, exigir confirmación explícita y disponibilidad real de TODOS los motores
+        if launch_tasks:
+            if not confirm_cost:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Confirmación explícita requerida (`confirm_total_cost: true`) antes de iniciar generaciones en múltiples motores.",
+                )
+            for eid in clean_eids:
+                ok_req, errs, _ = mengine.validate_generation_request(
+                    eid,
+                    is_instrumental=is_instr,
+                    is_auto_lyrics=False,
+                    lyrics=lyrics,
+                    style=style,
+                    has_audio_reference=False,
+                )
+                if not ok_req:
+                    raise HTTPException(status_code=400, detail=errs[0])
+
+        entries: List[Dict[str, Any]] = []
+        linked_map = payload.get("linked_tracks") if isinstance(payload.get("linked_tracks"), dict) else {}
+
+        for eid in clean_eids:
+            spec = mengine.get_engine_spec(eid)
+            tid = str(linked_map.get(eid) or "").strip()
+            task_id = ""
+            st = "linked" if tid else ("running" if launch_tasks else "draft")
+            if launch_tasks and callable(launch_engine_task_fn):
+                res_task = launch_engine_task_fn(
+                    background_tasks=background_tasks,
+                    owner_email=email,
+                    engine_id=eid,
+                    title=f"{title} [{spec['commercial_name']}]"[:100],
+                    style=style,
+                    lyrics=lyrics,
+                    is_instrumental=is_instr,
+                    vocal_gender=str(payload.get("vocal_gender") or "random"),
+                    exclude_styles=str(payload.get("exclude_styles") or ""),
+                )
+                task_id = str(res_task.get("task_id") or "")
+            entries.append({
+                "engine_id": eid,
+                "commercial_name": spec["commercial_name"],
+                "version": spec["version"],
+                "provider_name": spec["provider_name"],
+                "model_id": spec["model_id"],
+                "credits_estimated": (spec.get("pricing") or {}).get("credits_per_request"),
+                "usd_min": (spec.get("pricing") or {}).get("usd_per_request_min"),
+                "usd_max": (spec.get("pricing") or {}).get("usd_per_request_max"),
+                "task_id": task_id,
+                "track_id": tid,
+                "status": st,
+                "generation_time_sec": None,
+            })
+
+        comp = store.create_engine_comparison(
+            email,
+            title=title,
+            prompt_style=style,
+            prompt_lyrics=lyrics,
+            is_instrumental=is_instr,
+            engine_ids=clean_eids,
+            entries=entries,
+            estimated_cost=est,
+            status="running" if launch_tasks else "ready",
+        )
+        schedule_studio_drive_sync_fn(False, "comparison_created")
+        return {"ok": True, "comparison": _enrich_comparison_view(email, comp)}
+
+    @router.get("/api/engines/comparisons/{comparison_id}")
+    async def api_get_engine_comparison(comparison_id: str, current_user: Any = Depends(get_current_user_dep)):
+        email = _extract_email(current_user)
+        comp = store.get_engine_comparison(email, _safe_id(comparison_id))
+        if not comp:
+            raise HTTPException(status_code=404, detail="Comparación no encontrada.")
+        return {"ok": True, "comparison": _enrich_comparison_view(email, comp)}
+
+    @router.post("/api/engines/comparisons/{comparison_id}/link-track")
+    async def api_link_comparison_track(
+        comparison_id: str,
+        payload: Dict[str, Any] = Body(...),
+        current_user: Any = Depends(get_current_user_dep),
+    ):
+        email = _extract_email(current_user)
+        comp = store.get_engine_comparison(email, _safe_id(comparison_id))
+        if not comp:
+            raise HTTPException(status_code=404, detail="Comparación no encontrada.")
+        eid = mengine.resolve_engine_id(str(payload.get("engine_id") or ""))
+        tid = _safe_id(str(payload.get("track_id") or ""))
+        _find_authorized_track(email, tid)
+        entries = list(comp.get("entries") or [])
+        found = False
+        for e in entries:
+            if e.get("engine_id") == eid:
+                e["track_id"] = tid
+                e["status"] = "completed"
+                if payload.get("generation_time_sec") is not None:
+                    e["generation_time_sec"] = float(payload["generation_time_sec"])
+                found = True
+                break
+        if not found:
+            spec = mengine.get_engine_spec(eid)
+            entries.append({
+                "engine_id": eid,
+                "commercial_name": spec["commercial_name"],
+                "version": spec["version"],
+                "provider_name": spec["provider_name"],
+                "model_id": spec["model_id"],
+                "track_id": tid,
+                "status": "completed",
+                "generation_time_sec": payload.get("generation_time_sec"),
+            })
+        updated = store.update_engine_comparison(email, comp["comparison_id"], entries=entries, status="ready")
+        schedule_studio_drive_sync_fn(False, "comparison_track_linked")
+        return {"ok": True, "comparison": _enrich_comparison_view(email, updated)}
+
+    @router.post("/api/engines/comparisons/{comparison_id}/ratings")
+    async def api_save_engine_rating(
+        comparison_id: str,
+        payload: Dict[str, Any] = Body(...),
+        current_user: Any = Depends(get_current_user_dep),
+    ):
+        email = _extract_email(current_user)
+        cid = _safe_id(comparison_id)
+        eid = mengine.resolve_engine_id(str(payload.get("engine_id") or ""))
+        tid = str(payload.get("track_id") or "").strip()
+        scores = payload.get("scores") if isinstance(payload.get("scores"), dict) else {}
+        notes = str(payload.get("notes") or "")
+        try:
+            rating = store.save_engine_rating(
+                email,
+                comparison_id=cid,
+                engine_id=eid,
+                track_id=tid,
+                scores=scores,
+                notes=notes,
+            )
+        except ValueError as ve:
+            raise HTTPException(status_code=404, detail=str(ve))
+        schedule_studio_drive_sync_fn(False, "comparison_rating_saved")
+        return {"ok": True, "rating": rating, "comparison": _enrich_comparison_view(email, store.get_engine_comparison(email, cid))}
+
+    @router.delete("/api/engines/comparisons/{comparison_id}")
+    async def api_delete_engine_comparison(comparison_id: str, current_user: Any = Depends(get_current_user_dep)):
+        email = _extract_email(current_user)
+        ok = store.delete_engine_comparison(email, _safe_id(comparison_id))
+        if not ok:
+            raise HTTPException(status_code=404, detail="Comparación no encontrada.")
+        schedule_studio_drive_sync_fn(False, "comparison_deleted")
+        return {"ok": True}
 
     return router

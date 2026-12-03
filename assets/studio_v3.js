@@ -41,7 +41,11 @@
   };
 
   async function apiJson(url, opts = {}) {
-    const res = await fetch(url, { cache: 'no-store', ...opts });
+    const headers = Object.assign({}, opts.headers || {});
+    if (typeof opts.body === 'string' && !headers['Content-Type'] && !headers['content-type']) {
+      headers['Content-Type'] = 'application/json';
+    }
+    const res = await fetch(url, { cache: 'no-store', ...opts, headers });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       throw new Error(data.detail || data.message || `Error HTTP ${res.status}`);
@@ -396,6 +400,7 @@
                 <div style="font-size:12px;color:#94A3B8;margin-top:2px">${escHtml(tr.artist)} • ${fmtDur(tr.duration)}</div>
                 <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:7px">
                   ${cur ? `<span class="st-pill ${provenancePillClass(cur.provenance_category)}"><i class="ph ph-seal-check"></i> ${escHtml(cur.provenance_label)}</span>` : ''}
+                  ${tr.engine_requested ? `<span class="me-track-badge" title="Motor solicitado / informado por proveedor"><i class="ph ph-cpu"></i> ${escHtml(tr.engine_requested)}${tr.engine_reported && tr.engine_reported !== tr.engine_requested ? ` (${escHtml(tr.engine_reported)})` : ''} · ${escHtml(tr.provider_name || '')}</span>` : ''}
                   <span class="st-pill">${an ? 'Análisis completo' : 'Pendiente de análisis'}</span>
                   <span class="st-pill ${tr.gdrive_backed ? 'emerald' : 'amber'}"><i class="ph ph-cloud"></i> ${tr.gdrive_backed ? 'Respaldado en Drive' : 'Solo local'}</span>
                 </div>
@@ -1048,7 +1053,7 @@
                 <div class="st-thumb" style="width:38px;height:38px">${t.image_url ? `<img src="${escHtml(t.image_url)}" alt="">` : '<i class="ph ph-music-note"></i>'}</div>
                 <div style="min-width:140px;flex:1">
                   <div class="st-row-title">${escHtml(t.title)}</div>
-                  <div class="st-row-meta">${fmtDur(t.duration_sec)} • ${escHtml(t.version_label)} • ${escHtml(t.quality_label)} • ${t.integrated_lufs !== null ? t.integrated_lufs + ' LUFS' : 'Sin análisis'}${t.true_peak_dbtp !== null ? ' • TP ' + t.true_peak_dbtp + ' dB' : ''}</div>
+                  <div class="st-row-meta">${fmtDur(t.duration_sec)}${t.engine_requested ? ' • ' + escHtml(t.engine_requested) : ''} • ${escHtml(t.version_label)} • ${escHtml(t.quality_label)} • ${t.integrated_lufs !== null ? t.integrated_lufs + ' LUFS' : 'Sin análisis'}${t.true_peak_dbtp !== null ? ' • TP ' + t.true_peak_dbtp + ' dB' : ''}</div>
                 </div>
                 <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap">
                   ${(t.available_assets || []).length > 1 ? `
@@ -1896,7 +1901,7 @@
                 <span class="st-pill indigo">${t.track_number}</span>
                 <div style="min-width:0">
                   <div class="st-row-title">${escHtml(t.title)}</div>
-                  <div class="st-row-meta">${fmtDur(t.duration_sec)} • ${escHtml(t.version_label || 'Original')} • ${escHtml(t.quality_label || '')}${t.integrated_lufs !== null && t.integrated_lufs !== undefined ? ' • ' + t.integrated_lufs + ' LUFS' : ''}</div>
+                  <div class="st-row-meta">${fmtDur(t.duration_sec)}${t.engine_requested ? ' • ' + escHtml(t.engine_requested) : ''} • ${escHtml(t.version_label || 'Original')} • ${escHtml(t.quality_label || '')}${t.integrated_lufs !== null && t.integrated_lufs !== undefined ? ' • ' + t.integrated_lufs + ' LUFS' : ''}</div>
                 </div>
               </div>
               <div style="display:flex;gap:5px;flex-wrap:wrap">
@@ -2088,4 +2093,806 @@
       } catch (_) {}
     },
   };
+
+  // ========================================================================
+  // 6. FIX GLOBAL SCROLL DESKTOP (ONLY >= 761px — PRESERVA MÓVIL INTACTO)
+  // ========================================================================
+  window.RodrixDesktopScrollManager = (function () {
+    let initialized = false;
+
+    function isDesktopViewport() {
+      return window.innerWidth > 760;
+    }
+
+    function syncPlayerHeightVar() {
+      if (!isDesktopViewport()) return;
+      const gp = byId('globalMiniPlayer');
+      let h = 0;
+      if (gp && document.body.classList.contains('has-gplayer')) {
+        const rect = gp.getBoundingClientRect();
+        if (rect && rect.height > 0) h = Math.ceil(rect.height);
+        else h = 84;
+      }
+      document.documentElement.style.setProperty('--gplayer-height', `${h}px`);
+    }
+
+    function getMainScrollEl() {
+      return document.querySelector('main.center') || document.querySelector('.center');
+    }
+
+    function resetMainScrollTop() {
+      if (!isDesktopViewport()) return;
+      const mainEl = getMainScrollEl();
+      if (mainEl) mainEl.scrollTop = 0;
+    }
+
+    function handleDesktopKeyScroll(ev) {
+      if (!isDesktopViewport()) return;
+      if (ev.altKey || ev.ctrlKey || ev.metaKey) return;
+      const tag = (ev.target && ev.target.tagName ? ev.target.tagName : '').toUpperCase();
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (ev.target && ev.target.isContentEditable)) {
+        return;
+      }
+      const mainEl = getMainScrollEl();
+      if (!mainEl) return;
+      const pageStep = Math.max(220, Math.round(mainEl.clientHeight * 0.85));
+      if (ev.key === 'PageDown') {
+        ev.preventDefault();
+        mainEl.scrollBy({ top: pageStep, behavior: 'auto' });
+      } else if (ev.key === 'PageUp') {
+        ev.preventDefault();
+        mainEl.scrollBy({ top: -pageStep, behavior: 'auto' });
+      } else if (ev.key === 'Home') {
+        ev.preventDefault();
+        mainEl.scrollTo({ top: 0, behavior: 'auto' });
+      } else if (ev.key === 'End') {
+        ev.preventDefault();
+        mainEl.scrollTo({ top: mainEl.scrollHeight, behavior: 'auto' });
+      }
+    }
+
+    function init() {
+      if (initialized) return;
+      initialized = true;
+      const mainEl = getMainScrollEl();
+      if (mainEl && !mainEl.hasAttribute('tabindex')) {
+        mainEl.setAttribute('tabindex', '-1');
+      }
+      syncPlayerHeightVar();
+      window.addEventListener('resize', syncPlayerHeightVar, { passive: true });
+      window.addEventListener('keydown', handleDesktopKeyScroll);
+
+      const gp = byId('globalMiniPlayer');
+      if (gp && typeof ResizeObserver !== 'undefined') {
+        try {
+          const ro = new ResizeObserver(syncPlayerHeightVar);
+          ro.observe(gp);
+        } catch (_) {}
+      }
+      if (typeof MutationObserver !== 'undefined') {
+        try {
+          const mo = new MutationObserver(syncPlayerHeightVar);
+          mo.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+          if (gp) mo.observe(gp, { attributes: true, attributeFilter: ['class', 'style'] });
+        } catch (_) {}
+      }
+    }
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', init);
+    } else {
+      init();
+    }
+
+    return {
+      syncPlayerHeightVar,
+      resetMainScrollTop,
+      isDesktopViewport,
+    };
+  })();
+
+  // ========================================================================
+  // 7. RODRIX MULTI-ENGINE — SELECTOR, COMPATIBILIDAD, COSTOS Y COMPARADOR
+  // ========================================================================
+  window.RodrixMultiEngine = (function () {
+    let catalog = [];
+    let defaultEngineId = 'udio_suno_v6';
+    let selectedEngineId = 'udio_suno_v6';
+    let ratingCriteria = [];
+    let balances = {};
+    let comparisons = [];
+    let selectedCompEngines = ['udio_suno_v6', 'udio_suno_v6_mini'];
+    let activeComparisonId = '';
+    let loaded = false;
+    let loading = false;
+
+    const COMPAT_LABELS = {
+      prompt_lyrics: 'Prompt Lyrics',
+      prompt_style: 'Prompt Style',
+      title: 'Título',
+      bpm: 'BPM',
+      key: 'Tonalidad',
+      chord_progression: 'Progresión armónica',
+      virtual_studio: 'Estudio Virtual',
+      chord_assistant: 'Asistente de Acordes',
+      style_final: 'STYLE FINAL',
+      audio_reference: 'Audio de referencia',
+      instrumental: 'Instrumental',
+      extend_song: 'Extensión',
+      mastering: 'Masterización Hi-Fi',
+      duration: 'Duración',
+      result_count: 'Resultados',
+    };
+
+    function getEngine(eid) {
+      return catalog.find((e) => e.engine_id === eid) || catalog[0] || null;
+    }
+
+    function fmtUsdRange(minV, maxV) {
+      if (minV == null && maxV == null) return 'Según plan del proveedor';
+      const a = Number(minV);
+      const b = Number(maxV != null ? maxV : minV);
+      if (Math.abs(a - b) < 0.001) return `~$${a.toFixed(3).replace(/0$/, '')} USD`;
+      return `~$${a.toFixed(3).replace(/0$/, '')} – $${b.toFixed(3).replace(/0$/, '')} USD`;
+    }
+
+    function fmtCreditsText(eng) {
+      const p = eng.pricing || {};
+      const n = Number(eng.results_per_request || 1);
+      if (p.billing_unit === 'minute') {
+        return `~${p.credits_per_minute || 900} cr/min (~$${Number(p.usd_per_minute || 0.15).toFixed(2)}/min)`;
+      }
+      if (p.credits_per_request != null) {
+        return `${p.credits_per_request} cr/solicitud (${p.credits_per_song} cr/canción · ${n} ${n === 1 ? 'pista' : 'pistas'})`;
+      }
+      return `${fmtUsdRange(p.usd_per_request_min, p.usd_per_request_max)} (${n} ${n === 1 ? 'pista' : 'pistas'})`;
+    }
+
+    function getProviderBalanceText(providerId) {
+      const b = balances[providerId];
+      if (!b) return 'Consultando saldo...';
+      if (!b.configured) return 'Sin API Key configurada';
+      if (!b.supported) return 'Facturación directa (sin consulta de saldo API)';
+      if (b.ok && b.credits != null) {
+        return `${b.credits} créditos disponibles${b.used_credits != null ? ` (${b.used_credits} usados)` : ''}`;
+      }
+      return b.error ? `No disponible (${b.error})` : 'Saldo no disponible';
+    }
+
+    async function load(force = false) {
+      if (loading) return;
+      if (loaded && !force) {
+        renderAll();
+        return;
+      }
+      loading = true;
+      try {
+        const res = await apiJson('/api/engines/catalog');
+        catalog = res.engines || [];
+        defaultEngineId = res.default_engine_id || 'udio_suno_v6';
+        ratingCriteria = res.rating_criteria || [];
+        if (!catalog.some((e) => e.engine_id === selectedEngineId)) {
+          selectedEngineId = defaultEngineId;
+        }
+        const availIds = catalog.filter((e) => e.can_generate).map((e) => e.engine_id);
+        if (availIds.length >= 2) {
+          selectedCompEngines = availIds.slice(0, 2);
+        }
+        loaded = true;
+        renderAll();
+        applyCompatibilityToCreateForm();
+        // Consultas no bloqueantes de saldo (0 créditos) y comparaciones guardadas
+        loadBalances(false);
+        loadComparisons();
+      } catch (err) {
+        const host = byId('multiEngineHost');
+        if (host) {
+          host.innerHTML = `<div class="me-warn-banner danger"><i class="ph ph-warning-circle"></i> No se pudo cargar el catálogo Multi-Engine: ${escHtml(err.message)}</div>`;
+        }
+      } finally {
+        loading = false;
+      }
+    }
+
+    async function loadBalances(forceRefresh = false) {
+      try {
+        const res = await apiJson(`/api/engines/balance${forceRefresh ? '?refresh=true' : ''}`);
+        balances = res.balances || {};
+        renderHeaderBalance();
+        renderInfoCard();
+      } catch (_) {}
+    }
+
+    async function loadComparisons() {
+      try {
+        const res = await apiJson('/api/engines/comparisons');
+        comparisons = res.comparisons || [];
+        if (!activeComparisonId && comparisons.length) {
+          activeComparisonId = comparisons[0].comparison_id;
+        }
+        renderComparator();
+      } catch (_) {}
+    }
+
+    function renderHeaderBalance() {
+      const el = byId('meLiveBalancePill');
+      if (!el) return;
+      const eng = getEngine(selectedEngineId);
+      if (!eng) return;
+      const txt = getProviderBalanceText(eng.provider_id);
+      el.innerHTML = `<i class="ph ph-coins"></i> <span>${escHtml(eng.provider_name)}: ${escHtml(txt)}</span>`;
+    }
+
+    function selectEngine(eid) {
+      if (!catalog.some((e) => e.engine_id === eid)) return;
+      selectedEngineId = eid;
+      const eng = getEngine(eid);
+      // Sincronizar #modelInput si corresponde a la familia UdioAPI chirp
+      const mSel = byId('modelInput');
+      if (mSel && eng && eng.provider_id === 'udioapi_pro') {
+        const opt = Array.from(mSel.options).find((o) => o.value === eng.model_id);
+        if (opt) mSel.value = eng.model_id;
+      }
+      renderSelectorGrid();
+      renderHeaderBalance();
+      renderInfoCard();
+      applyCompatibilityToCreateForm();
+    }
+
+    function syncFromLegacyModelSelect(modelVal) {
+      const map = {
+        'chirp-v6': 'udio_suno_v6',
+        'chirp-v5': 'udio_suno_v6',
+        'chirp-v5-5': 'udio_suno_v6',
+        'chirp-v6-mini': 'udio_suno_v6_mini',
+        'chirp-v4-5': 'udio_suno_v6_mini',
+        'chirp-v4-5-plus': 'udio_suno_v6_mini',
+        'chirp-v4': 'udio_suno_v6_mini',
+        'chirp-v3-5': 'udio_suno_v6_mini',
+        'chirp-v6-wild': 'udio_suno_v6_wild',
+      };
+      const target = map[String(modelVal || '').trim()];
+      if (target && target !== selectedEngineId && catalog.some((e) => e.engine_id === target)) {
+        selectedEngineId = target;
+        renderSelectorGrid();
+        renderHeaderBalance();
+        renderInfoCard();
+        applyCompatibilityToCreateForm();
+      }
+    }
+
+    function applyCompatibilityToCreateForm() {
+      const eng = getEngine(selectedEngineId);
+      if (!eng) return;
+      const compat = eng.compatibility || {};
+      const warnings = [];
+
+      // 1. Audio de referencia
+      const audioInput = byId('audioInput');
+      const refSupported = Boolean(compat.audio_reference && compat.audio_reference.supported);
+      if (audioInput) {
+        audioInput.disabled = !refSupported;
+        if (!refSupported) {
+          if (audioInput.files && audioInput.files.length > 0) {
+            warnings.push(`Quitá el archivo de audio de referencia: ${eng.commercial_name} no admite Upload & Cover.`);
+          }
+        }
+      }
+
+      // 2. Instrumental / Letra
+      const instrChk = byId('instrumental');
+      const lyrInput = byId('lyricsInput');
+      const instrMode = compat.instrumental ? compat.instrumental.mode : 'native';
+      const lyrMode = compat.prompt_lyrics ? compat.prompt_lyrics.mode : 'native';
+      if (instrChk) {
+        if (instrMode === 'forced_only') {
+          instrChk.checked = true;
+          instrChk.disabled = true;
+          warnings.push(`${eng.commercial_name} genera únicamente música instrumental (~32,8 s en WAV 48 kHz).`);
+        } else if (instrMode === 'unsupported') {
+          instrChk.checked = false;
+          instrChk.disabled = true;
+          warnings.push(`${eng.commercial_name} exige letra (10–3.000 caracteres) y no admite modo instrumental puro.`);
+        } else {
+          instrChk.disabled = false;
+        }
+      }
+      if (lyrInput) {
+        const maxC = (compat.prompt_lyrics && compat.prompt_lyrics.max_chars) || 5000;
+        if (maxC > 0) lyrInput.maxLength = maxC;
+        lyrInput.disabled = (lyrMode === 'unsupported');
+      }
+
+      // 3. Botón principal de generación (NUNCA permitir generar con motor sin configurar)
+      const submitBtn = byId('submitBtn');
+      const submitText = byId('submitBtnText');
+      if (submitBtn && submitText) {
+        if (!eng.can_generate) {
+          submitBtn.disabled = true;
+          submitBtn.dataset.meBlocked = '1';
+          submitText.textContent = `${eng.commercial_name} — ${eng.status_label}`;
+        } else {
+          if (submitBtn.dataset.meBlocked === '1') {
+            submitBtn.disabled = false;
+            delete submitBtn.dataset.meBlocked;
+          }
+          const cr = eng.pricing && eng.pricing.credits_per_request != null
+            ? `${eng.pricing.credits_per_request} cr`
+            : fmtUsdRange(eng.pricing && eng.pricing.usd_per_request_min, eng.pricing && eng.pricing.usd_per_request_max);
+          submitText.textContent = `Generar con ${eng.commercial_name} (${cr})`;
+        }
+      }
+
+      const warnEl = byId('meCompatAlertBox');
+      if (warnEl) {
+        if (!eng.can_generate) {
+          warnEl.innerHTML = `<div class="me-warn-banner danger"><i class="ph ph-lock-key"></i><div><strong>${escHtml(eng.commercial_name)} (${escHtml(eng.status_label)}):</strong> ${escHtml((eng.availability && eng.availability.reason) || 'Motor no configurado.')} Seleccioná un motor <strong>Disponible</strong> para generar.</div></div>`;
+        } else if (warnings.length) {
+          warnEl.innerHTML = `<div class="me-warn-banner"><i class="ph ph-info"></i><div>${warnings.map((w) => escHtml(w)).join('<br>')}</div></div>`;
+        } else {
+          warnEl.innerHTML = '';
+        }
+      }
+    }
+
+    function renderSelectorGrid() {
+      const grid = byId('meSelectorGrid');
+      if (!grid) return;
+      grid.innerHTML = catalog.map((e) => {
+        const sel = e.engine_id === selectedEngineId;
+        const p = e.pricing || {};
+        const costShort = p.credits_per_request != null
+          ? (p.billing_unit === 'minute' ? `~${p.credits_per_minute} cr/min` : `${p.credits_per_request} cr`)
+          : fmtUsdRange(p.usd_per_request_min, p.usd_per_request_max);
+        return `
+          <button type="button" class="me-engine-btn ${sel ? 'selected' : ''} ${e.can_generate ? '' : 'unavailable'}"
+                  data-engine-id="${escHtml(e.engine_id)}"
+                  onclick="window.RodrixMultiEngine.selectEngine('${escHtml(e.engine_id)}')">
+            <div class="me-engine-top">
+              <span class="me-engine-name"><i class="ph ${escHtml(e.icon || 'ph-sparkle')}" style="color:${escHtml(e.accent_color || '#818CF8')}"></i> ${escHtml(e.commercial_name)}</span>
+              <span class="me-status-dot ${escHtml(e.status)}" title="${escHtml(e.status_label)}"></span>
+            </div>
+            <div class="me-engine-sub">
+              <span>${escHtml(e.version)}</span>
+              <strong>${escHtml(costShort)}</strong>
+            </div>
+            <div class="me-engine-sub">
+              <span>${escHtml(e.provider_name)}</span>
+              <span style="color:${e.can_generate ? '#6EE7B7' : '#FCD34D'}">${escHtml(e.status_label)}</span>
+            </div>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function renderInfoCard() {
+      const card = byId('meInfoCard');
+      if (!card) return;
+      const e = getEngine(selectedEngineId);
+      if (!e) return;
+      const p = e.pricing || {};
+      const compat = e.compatibility || {};
+      const nRes = Number(e.results_per_request || 1);
+      const crReq = p.credits_per_request != null
+        ? (p.billing_unit === 'minute' ? `~${p.credits_per_minute || 900} cr/min` : `${p.credits_per_request} créditos`)
+        : 'Facturación directa USD';
+      const crSong = p.credits_per_song != null
+        ? (p.billing_unit === 'minute' ? `~${p.credits_per_request} cr (3 min)` : `${p.credits_per_song} cr / canción`)
+        : fmtUsdRange(p.usd_per_song_min, p.usd_per_song_max);
+
+      const compatPills = Object.keys(COMPAT_LABELS).map((k) => {
+        const c = compat[k];
+        if (!c) return '';
+        const cls = !c.supported ? 'no' : (c.mode === 'descriptive_only' ? 'desc' : 'ok');
+        const ic = !c.supported ? '✕' : (c.mode === 'descriptive_only' ? '≈' : '✓');
+        return `<span class="me-compat-pill ${cls}" title="${escHtml(c.note || '')}">${ic} ${escHtml(COMPAT_LABELS[k])}</span>`;
+      }).join('');
+
+      card.innerHTML = `
+        <div class="me-info-head">
+          <div class="me-info-title-row">
+            <div class="me-info-icon" style="color:${escHtml(e.accent_color || '#818CF8')}"><i class="ph ${escHtml(e.icon || 'ph-sparkle')}"></i></div>
+            <div>
+              <div style="font-size:14.5px;font-weight:800;color:#F8FAFC;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                ${escHtml(e.commercial_name)}
+                <span style="font-size:11px;font-weight:600;color:#94A3B8">v: ${escHtml(e.version)} · ${escHtml(e.provider_name)}</span>
+                ${e.is_default ? '<span class="st-pill emerald" style="font-size:10px">Motor actual por defecto</span>' : ''}
+              </div>
+              <div class="me-info-desc" style="margin-top:3px">${escHtml(e.description)}</div>
+            </div>
+          </div>
+          <span class="me-status-pill ${escHtml(e.status)}"><span class="me-status-dot ${escHtml(e.status)}"></span> ${escHtml(e.status_label)}</span>
+        </div>
+
+        <div class="me-excels-box">
+          <div class="me-excels-title">SE DESTACA EN</div>
+          <ul class="me-excels-list">
+            ${(e.excels_at || []).map((item) => `<li><i class="ph ph-check-circle"></i><span>${escHtml(item)}</span></li>`).join('')}
+          </ul>
+        </div>
+
+        <div class="me-genre-row">
+          <span style="font-size:10.5px;font-weight:700;color:#94A3B8;text-transform:uppercase;margin-right:4px">Géneros sugeridos:</span>
+          ${(e.suggested_genres || []).map((g) => `<span class="me-genre-chip">${escHtml(g)}</span>`).join('')}
+        </div>
+
+        <div class="me-cost-strip" id="mePreGenCostBox">
+          <div class="me-cost-item">
+            <span class="me-cost-k">Motor / Modelo</span>
+            <span class="me-cost-v">${escHtml(e.commercial_name)}</span>
+            <span class="me-cost-s">${escHtml(e.model_id)} · ${escHtml(e.provider_name)}</span>
+          </div>
+          <div class="me-cost-item">
+            <span class="me-cost-k">Costo por solicitud</span>
+            <span class="me-cost-v">${escHtml(crReq)}</span>
+            <span class="me-cost-s">${escHtml(fmtUsdRange(p.usd_per_request_min, p.usd_per_request_max))}</span>
+          </div>
+          <div class="me-cost-item">
+            <span class="me-cost-k">Costo por canción (${nRes} ${nRes === 1 ? 'resultado' : 'resultados'})</span>
+            <span class="me-cost-v">${escHtml(crSong)}</span>
+            <span class="me-cost-s">${escHtml(e.supports_direct_wav ? 'WAV nativo disponible' : (e.supports_provider_wav_addon ? 'WAV adicional opcional' : 'Salida MP3'))}</span>
+          </div>
+          <div class="me-cost-item">
+            <span class="me-cost-k">Saldo disponible</span>
+            <span class="me-cost-v" style="font-size:11.5px">${escHtml(getProviderBalanceText(e.provider_id))}</span>
+            <span class="me-cost-s">${escHtml(e.duration_label)}</span>
+          </div>
+        </div>
+
+        <div id="meCompatAlertBox"></div>
+
+        <details class="me-details">
+          <summary><i class="ph ph-sliders"></i> Detalles técnicos, formatos, tarifas WAV y compatibilidad de herramientas (15 parámetros)</summary>
+          <div class="me-details-body">
+            <div class="me-meta-grid">
+              <div class="me-meta-box"><strong>Calidad vocal</strong>${escHtml(e.vocal_quality)}</div>
+              <div class="me-meta-box"><strong>Características instrumentales</strong>${escHtml(e.instrumental_traits)}</div>
+              <div class="me-meta-box"><strong>Capacidades de composición</strong>${escHtml(e.composition_capabilities)}</div>
+              <div class="me-meta-box"><strong>Formatos de audio</strong>${escHtml((e.audio_formats || []).join(' · '))}</div>
+              <div class="me-meta-box"><strong>Duración admitida</strong>${escHtml(e.duration_label)}</div>
+              <div class="me-meta-box"><strong>Letra / Audio de referencia</strong>Letra personalizada: ${e.supports_custom_lyrics ? 'Sí' : 'No'} · Audio referencia: ${e.supports_audio_reference ? 'Sí' : 'No'}</div>
+            </div>
+            <div style="font-size:11px;color:#94A3B8;line-height:1.45">
+              <strong>Nota de tarifas y WAV:</strong> ${escHtml(p.usd_note || '')} ${escHtml(p.wav_addon_note || '')}
+            </div>
+            <div>
+              <div style="font-size:10.5px;font-weight:700;text-transform:uppercase;color:#94A3B8;margin-bottom:5px">
+                Compatibilidad de parámetros (✓ nativo · ≈ descriptivo sin garantía exacta · ✕ no admitido)
+              </div>
+              <div class="me-compat-grid">${compatPills}</div>
+            </div>
+          </div>
+        </details>
+      `;
+    }
+
+    function toggleCompEngine(eid, checked) {
+      if (checked) {
+        if (!selectedCompEngines.includes(eid)) selectedCompEngines.push(eid);
+      } else {
+        selectedCompEngines = selectedCompEngines.filter((x) => x !== eid);
+      }
+      renderComparator();
+    }
+
+    function renderComparator() {
+      const host = byId('multiEngineComparatorHost');
+      if (!host) return;
+      const wasOpen = Boolean(byId('engineComparatorDetails') && byId('engineComparatorDetails').open);
+
+      // Calcular costo total combinado antes de iniciar
+      let totalCr = 0;
+      let totalMin = 0;
+      let totalMax = 0;
+      let totalSongs = 0;
+      const selObjs = selectedCompEngines.map((id) => getEngine(id)).filter(Boolean);
+      selObjs.forEach((e) => {
+        const p = e.pricing || {};
+        if (e.provider_id === 'udioapi_pro' && p.credits_per_request != null) totalCr += Number(p.credits_per_request);
+        if (p.usd_per_request_min != null) totalMin += Number(p.usd_per_request_min);
+        if (p.usd_per_request_max != null) totalMax += Number(p.usd_per_request_max);
+        totalSongs += Number(e.results_per_request || 1);
+      });
+      const allAvail = selObjs.length >= 2 && selObjs.every((e) => e.can_generate);
+
+      const activeComp = comparisons.find((c) => c.comparison_id === activeComparisonId) || comparisons[0] || null;
+
+      host.innerHTML = `
+        <details class="adv" id="engineComparatorDetails" style="margin-top:8px" ${wasOpen ? 'open' : ''}>
+          <summary><i class="ph ph-scales"></i> Comparar motores (A/B multimotor · sin inicio automático)</summary>
+          <div class="adv-body">
+            <div class="me-comp-panel">
+              <div style="font-size:12px;color:#CBD5E1;line-height:1.45">
+                Seleccioná <strong>2 o más motores</strong> para evaluar con las mismas instrucciones musicales.
+                El costo total se calcula antes de confirmar y <strong>nunca se inicia ninguna generación automáticamente</strong>.
+              </div>
+              <div class="me-comp-checks">
+                ${catalog.map((e) => {
+                  const chk = selectedCompEngines.includes(e.engine_id);
+                  const cr = e.pricing && e.pricing.credits_per_request != null ? `${e.pricing.credits_per_request} cr` : fmtUsdRange(e.pricing && e.pricing.usd_per_request_min, e.pricing && e.pricing.usd_per_request_max);
+                  return `
+                    <label class="me-comp-chk-card ${e.can_generate ? '' : 'disabled'}">
+                      <input type="checkbox" ${chk ? 'checked' : ''} ${e.can_generate ? '' : 'disabled'}
+                             onchange="window.RodrixMultiEngine.toggleCompEngine('${escHtml(e.engine_id)}', this.checked)">
+                      <span style="flex:1;min-width:0">
+                        <strong style="display:block;color:#F8FAFC">${escHtml(e.commercial_name)}</strong>
+                        <span style="font-size:10px;color:${e.can_generate ? '#6EE7B7' : '#FCD34D'}">${escHtml(e.status_label)} · ${escHtml(cr)}</span>
+                      </span>
+                    </label>
+                  `;
+                }).join('')}
+              </div>
+
+              <div class="me-cost-strip" id="meComparatorTotalCost">
+                <div class="me-cost-item">
+                  <span class="me-cost-k">Motores seleccionados</span>
+                  <span class="me-cost-v">${selObjs.length} motores</span>
+                  <span class="me-cost-s">${selObjs.map((x) => escHtml(x.commercial_name)).join(' vs ') || 'Elegí al menos 2'}</span>
+                </div>
+                <div class="me-cost-item">
+                  <span class="me-cost-k">Créditos UdioAPI estimados</span>
+                  <span class="me-cost-v">${totalCr} créditos</span>
+                  <span class="me-cost-s">${totalSongs} pistas esperadas en total</span>
+                </div>
+                <div class="me-cost-item">
+                  <span class="me-cost-k">Costo USD orientativo total</span>
+                  <span class="me-cost-v">${fmtUsdRange(totalMin, totalMax)}</span>
+                  <span class="me-cost-s">Sin gastos ocultos ni fallback automático</span>
+                </div>
+              </div>
+
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button type="button" class="btn-sec" id="meCompDraftBtn" style="padding:8px 13px;font-size:12px"
+                        ${selObjs.length < 2 ? 'disabled' : ''}
+                        onclick="window.RodrixMultiEngine.createComparison(false)">
+                  <i class="ph ph-table"></i> Crear hoja de comparación (0 créditos)
+                </button>
+                <button type="button" class="btn-main" id="meCompLaunchBtn" style="padding:8px 14px;font-size:12px;flex:0 1 auto"
+                        ${!allAvail ? 'disabled' : ''}
+                        onclick="window.RodrixMultiEngine.createComparison(true)">
+                  <i class="ph ph-play-circle"></i> Confirmar costo y generar comparación
+                </button>
+              </div>
+
+              ${comparisons.length ? `
+                <div style="border-top:1px solid rgba(148,163,184,0.16);padding-top:10px">
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+                    <strong style="font-size:12px;color:#E0E7FF">Comparaciones guardadas (${comparisons.length})</strong>
+                    <select id="meCompSelect" style="width:auto;min-width:220px;padding:5px 8px;font-size:11.5px" onchange="window.RodrixMultiEngine.selectComparison(this.value)">
+                      ${comparisons.map((c) => `<option value="${escHtml(c.comparison_id)}" ${activeComp && c.comparison_id === activeComp.comparison_id ? 'selected' : ''}>${escHtml(c.title)} (${(c.engine_ids || []).length} motores)</option>`).join('')}
+                    </select>
+                  </div>
+                  ${activeComp ? renderComparisonDetailHtml(activeComp) : ''}
+                </div>
+              ` : ''}
+            </div>
+          </div>
+        </details>
+      `;
+    }
+
+    function renderComparisonDetailHtml(comp) {
+      const entries = comp.entries || [];
+      const ratingsByEng = {};
+      (comp.ratings || []).forEach((r) => { ratingsByEng[r.engine_id] = r; });
+
+      return `
+        <div class="me-comp-table-wrap">
+          <table class="me-comp-table">
+            <thead>
+              <tr>
+                <th>Motor / Modelo</th>
+                <th>Estado</th>
+                <th>Tiempo</th>
+                <th>Costo</th>
+                <th>Duración</th>
+                <th>Formato / Codec</th>
+                <th>Sample Rate / Bitrate</th>
+                <th>LUFS / True Peak</th>
+                <th>Calidad</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${entries.map((e) => {
+                const tech = e.technical || {};
+                const lufsTxt = tech.lufs != null ? `${tech.lufs} LUFS` : '—';
+                const tpTxt = tech.true_peak_dbtp != null ? `${tech.true_peak_dbtp} dBTP` : '—';
+                return `
+                  <tr>
+                    <td><strong>${escHtml(e.commercial_name)}</strong><div style="font-size:10px;color:#94A3B8">${escHtml(e.model_reported || e.model_id)}</div></td>
+                    <td>${escHtml(e.status || 'draft')}</td>
+                    <td>${e.generation_time_sec != null ? `${e.generation_time_sec}s` : '—'}</td>
+                    <td>${e.credits_consumed != null ? `${e.credits_consumed} cr` : (e.credits_estimated != null ? `${e.credits_estimated} cr est.` : '—')}</td>
+                    <td>${tech.duration_sec ? fmtDur(tech.duration_sec) : '—'}</td>
+                    <td>${escHtml((tech.format || '—').toUpperCase())} ${tech.codec ? `/ ${escHtml(tech.codec)}` : ''}</td>
+                    <td>${tech.sample_rate ? `${tech.sample_rate} Hz` : '—'} ${tech.bitrate_kbps ? `/ ${tech.bitrate_kbps} kbps` : ''}</td>
+                    <td>${lufsTxt} / ${tpTxt}</td>
+                    <td>${escHtml(tech.provenance_label || 'Sin pista vinculada')}</td>
+                  </tr>
+                `;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+
+        <div style="margin-top:10px">
+          <div style="font-size:11px;font-weight:700;color:#A5B4FC;margin-bottom:6px">
+            Evaluación subjetiva personal (1 a 5 estrellas · sin puntajes automáticos ficticios)
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px">
+            ${entries.map((e) => {
+              const rat = ratingsByEng[e.engine_id] || { scores: {}, notes: '' };
+              const sc = rat.scores || {};
+              return `
+                <div class="me-meta-box" style="padding:10px 12px">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+                    <strong style="font-size:12px;color:#F8FAFC;text-transform:none">${escHtml(e.commercial_name)}</strong>
+                    ${e.track_id ? `<button type="button" class="btn-sec" style="padding:3px 8px;font-size:10.5px" onclick="window.RodrixStudioNav.playTrackById('${escHtml(e.track_id)}')"><i class="ph ph-play"></i> Escuchar</button>` : ''}
+                  </div>
+                  ${ratingCriteria.map((cr) => {
+                    const curVal = Number(sc[cr.key] || 0);
+                    return `
+                      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;padding:2px 0;font-size:11px">
+                        <span>${escHtml(cr.label)}</span>
+                        <span class="me-stars-row">
+                          ${[1, 2, 3, 4, 5].map((st) => `
+                            <button type="button" class="me-star-btn ${curVal >= st ? 'on' : ''}"
+                                    aria-label="${escHtml(cr.label)} ${st} estrellas"
+                                    onclick="window.RodrixMultiEngine.rateCriterion('${escHtml(comp.comparison_id)}','${escHtml(e.engine_id)}','${escHtml(e.track_id || '')}','${escHtml(cr.key)}',${st})">★</button>
+                          `).join('')}
+                        </span>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    async function createComparison(launchTasks) {
+      if (selectedCompEngines.length < 2) {
+        toast('Seleccioná al menos 2 motores para comparar.', 'warn');
+        return;
+      }
+      const title = ((byId('titleInput') && byId('titleInput').value) || 'Comparación Multi-Engine').trim();
+      const style = ((byId('styleInput') && byId('styleInput').value) || '').trim();
+      const lyrics = ((byId('lyricsInput') && byId('lyricsInput').value) || '').trim();
+      const isInstr = Boolean(byId('instrumental') && byId('instrumental').checked);
+
+      if (launchTasks) {
+        const estRes = await apiJson('/api/engines/estimate', {
+          method: 'POST',
+          body: JSON.stringify({
+            engine_ids: selectedCompEngines,
+            is_instrumental: isInstr,
+            lyrics,
+            style,
+          }),
+        });
+        const est = estRes.estimate || {};
+        const msg = `¿Confirmás iniciar generación en ${est.engine_count} motores?\n\n` +
+          `• Créditos UdioAPI estimados: ${est.total_udio_credits || 0}\n` +
+          `• Costo USD orientativo: ${fmtUsdRange(est.total_usd_min, est.total_usd_max)}\n` +
+          `• Pistas resultantes estimadas: ${est.total_expected_songs || 0}`;
+        if (!window.confirm(msg)) return;
+      }
+
+      try {
+        const res = await apiJson('/api/engines/comparisons', {
+          method: 'POST',
+          body: JSON.stringify({
+            title,
+            style,
+            lyrics,
+            is_instrumental: isInstr,
+            engine_ids: selectedCompEngines,
+            launch_tasks: Boolean(launchTasks),
+            confirm_total_cost: Boolean(launchTasks),
+          }),
+        });
+        if (res.comparison) {
+          activeComparisonId = res.comparison.comparison_id;
+          await loadComparisons();
+          toast(launchTasks ? 'Comparación multimotor iniciada.' : 'Hoja de comparación creada (0 créditos).', 'ok');
+        }
+      } catch (err) {
+        toast('Error en comparador: ' + err.message, 'err');
+      }
+    }
+
+    function selectComparison(cid) {
+      activeComparisonId = cid;
+      renderComparator();
+    }
+
+    async function rateCriterion(comparisonId, engineId, trackId, criterionKey, stars) {
+      const comp = comparisons.find((c) => c.comparison_id === comparisonId);
+      const existing = comp && (comp.ratings || []).find((r) => r.engine_id === engineId);
+      const nextScores = Object.assign({}, (existing && existing.scores) || {});
+      nextScores[criterionKey] = stars;
+      try {
+        const res = await apiJson(`/api/engines/comparisons/${encodeURIComponent(comparisonId)}/ratings`, {
+          method: 'POST',
+          body: JSON.stringify({
+            engine_id: engineId,
+            track_id: trackId || '',
+            scores: nextScores,
+            notes: (existing && existing.notes) || '',
+          }),
+        });
+        if (res.comparison) {
+          const idx = comparisons.findIndex((c) => c.comparison_id === comparisonId);
+          if (idx >= 0) comparisons[idx] = res.comparison;
+          renderComparator();
+          toast(`Valoración guardada (${stars}/5 ★).`, 'ok');
+        }
+      } catch (err) {
+        toast('No se pudo guardar valoración: ' + err.message, 'err');
+      }
+    }
+
+    function renderAll() {
+      const host = byId('multiEngineHost');
+      if (!host) return;
+      if (!host.querySelector('#meSelectorGrid')) {
+        host.innerHTML = `
+          <div class="me-shell">
+            <div class="me-header">
+              <div class="me-header-title">
+                <i class="ph ph-cpu" style="color:#818CF8;font-size:17px"></i>
+                <span>Motor de Inteligencia Musical</span>
+              </div>
+              <div class="me-header-actions">
+                <span class="me-balance-pill" id="meLiveBalancePill"><i class="ph ph-coins"></i> Consultando saldo...</span>
+                <button type="button" class="btn-sec" style="padding:4px 9px;font-size:11px;border-radius:7px" onclick="window.RodrixMultiEngine.loadBalances(true)" title="Actualizar saldo (0 créditos)">
+                  <i class="ph ph-arrows-clockwise"></i> Saldo
+                </button>
+              </div>
+            </div>
+            <div class="me-selector-grid" id="meSelectorGrid"></div>
+            <div class="me-info-card" id="meInfoCard"></div>
+          </div>
+        `;
+      }
+      renderSelectorGrid();
+      renderHeaderBalance();
+      renderInfoCard();
+      renderComparator();
+    }
+
+    function getSelectedEngineId() {
+      return selectedEngineId || defaultEngineId;
+    }
+
+    function getSelectedEngine() {
+      return getEngine(selectedEngineId);
+    }
+
+    function appendToFormData(fd) {
+      const eng = getSelectedEngine();
+      if (fd && eng) {
+        fd.set('engine_id', eng.engine_id);
+        if (eng.model_id) fd.set('model', eng.model_id);
+      }
+    }
+
+    return {
+      load,
+      loadBalances,
+      loadComparisons,
+      selectEngine,
+      syncFromLegacyModelSelect,
+      applyCompatibilityToCreateForm,
+      toggleCompEngine,
+      createComparison,
+      selectComparison,
+      rateCriterion,
+      getSelectedEngineId,
+      getSelectedEngine,
+      appendToFormData,
+    };
+  })();
 })();

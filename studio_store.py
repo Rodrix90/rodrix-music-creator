@@ -713,6 +713,37 @@ class StudioStore:
                         owner_email TEXT NOT NULL,
                         deleted_at TEXT NOT NULL
                     );
+
+                    CREATE TABLE IF NOT EXISTS studio_engine_comparisons (
+                        comparison_id TEXT PRIMARY KEY,
+                        owner_email TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        prompt_style TEXT NOT NULL DEFAULT '',
+                        prompt_lyrics TEXT NOT NULL DEFAULT '',
+                        is_instrumental INTEGER NOT NULL DEFAULT 0,
+                        engine_ids_json TEXT NOT NULL DEFAULT '[]',
+                        entries_json TEXT NOT NULL DEFAULT '[]',
+                        estimated_cost_json TEXT NOT NULL DEFAULT '{}',
+                        status TEXT NOT NULL DEFAULT 'draft',
+                        created_at TEXT NOT NULL,
+                        updated_at TEXT NOT NULL
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_studio_eng_comp_owner
+                        ON studio_engine_comparisons(owner_email, updated_at DESC);
+
+                    CREATE TABLE IF NOT EXISTS studio_engine_ratings (
+                        rating_id TEXT PRIMARY KEY,
+                        comparison_id TEXT NOT NULL,
+                        owner_email TEXT NOT NULL,
+                        engine_id TEXT NOT NULL,
+                        track_id TEXT NOT NULL DEFAULT '',
+                        scores_json TEXT NOT NULL DEFAULT '{}',
+                        notes TEXT NOT NULL DEFAULT '',
+                        created_at TEXT NOT NULL,
+                        updated_at TEXT NOT NULL
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_studio_eng_ratings_comp
+                        ON studio_engine_ratings(comparison_id, owner_email);
                     """
                 )
                 now = _now_iso()
@@ -1891,6 +1922,227 @@ class StudioStore:
             return [self._row_to_export(r) for r in rows]
 
     # ------------------------------------------------------------------
+    # 7B. COMPARADOR DE MOTORES Y EVALUACIONES SUBJETIVAS (1–5 ESTRELLAS)
+    # ------------------------------------------------------------------
+    def _row_to_comparison(self, r: sqlite3.Row, ratings: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+        return {
+            "comparison_id": r["comparison_id"],
+            "owner_email": r["owner_email"],
+            "title": r["title"],
+            "prompt_style": r["prompt_style"],
+            "prompt_lyrics": r["prompt_lyrics"],
+            "is_instrumental": bool(r["is_instrumental"]),
+            "engine_ids": _safe_json_loads(r["engine_ids_json"], []),
+            "entries": _safe_json_loads(r["entries_json"], []),
+            "estimated_cost": _safe_json_loads(r["estimated_cost_json"], {}),
+            "status": r["status"],
+            "ratings": ratings if ratings is not None else [],
+            "created_at": r["created_at"],
+            "updated_at": r["updated_at"],
+        }
+
+    def _row_to_rating(self, r: sqlite3.Row) -> Dict[str, Any]:
+        return {
+            "rating_id": r["rating_id"],
+            "comparison_id": r["comparison_id"],
+            "owner_email": r["owner_email"],
+            "engine_id": r["engine_id"],
+            "track_id": r["track_id"],
+            "scores": _safe_json_loads(r["scores_json"], {}),
+            "notes": r["notes"],
+            "created_at": r["created_at"],
+            "updated_at": r["updated_at"],
+        }
+
+    def create_engine_comparison(
+        self,
+        owner_email: str,
+        *,
+        title: str,
+        prompt_style: str = "",
+        prompt_lyrics: str = "",
+        is_instrumental: bool = False,
+        engine_ids: Optional[List[str]] = None,
+        entries: Optional[List[Dict[str, Any]]] = None,
+        estimated_cost: Optional[Dict[str, Any]] = None,
+        status: str = "running",
+    ) -> Dict[str, Any]:
+        owner = _norm_email(owner_email)
+        cid = f"cmp_{uuid.uuid4().hex[:14]}"
+        now = _now_iso()
+        with self._tx() as conn:
+            conn.execute(
+                """
+                INSERT INTO studio_engine_comparisons (
+                    comparison_id, owner_email, title, prompt_style, prompt_lyrics,
+                    is_instrumental, engine_ids_json, entries_json, estimated_cost_json,
+                    status, created_at, updated_at
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+                """,
+                (
+                    cid,
+                    owner,
+                    (title or "Comparación de motores").strip()[:120],
+                    (prompt_style or "")[:2000],
+                    (prompt_lyrics or "")[:5000],
+                    1 if is_instrumental else 0,
+                    _safe_json_dumps(engine_ids or []),
+                    _safe_json_dumps(entries or []),
+                    _safe_json_dumps(estimated_cost or {}),
+                    status,
+                    now,
+                    now,
+                ),
+            )
+            self._bump_revision(conn)
+            row = conn.execute("SELECT * FROM studio_engine_comparisons WHERE comparison_id=?", (cid,)).fetchone()
+        return self._row_to_comparison(row, [])
+
+    def get_engine_comparison(self, owner_email: str, comparison_id: str) -> Optional[Dict[str, Any]]:
+        owner = _norm_email(owner_email)
+        with self._read_conn() as conn:
+            row = conn.execute(
+                "SELECT * FROM studio_engine_comparisons WHERE comparison_id=? AND owner_email=?",
+                (comparison_id, owner),
+            ).fetchone()
+            if not row:
+                return None
+            rrows = conn.execute(
+                "SELECT * FROM studio_engine_ratings WHERE comparison_id=? AND owner_email=? ORDER BY updated_at DESC",
+                (comparison_id, owner),
+            ).fetchall()
+            return self._row_to_comparison(row, [self._row_to_rating(rr) for rr in rrows])
+
+    def list_engine_comparisons(self, owner_email: str, limit: int = 20) -> List[Dict[str, Any]]:
+        owner = _norm_email(owner_email)
+        with self._read_conn() as conn:
+            rows = conn.execute(
+                "SELECT * FROM studio_engine_comparisons WHERE owner_email=? ORDER BY updated_at DESC LIMIT ?",
+                (owner, max(1, min(100, int(limit)))),
+            ).fetchall()
+            out: List[Dict[str, Any]] = []
+            for r in rows:
+                rrows = conn.execute(
+                    "SELECT * FROM studio_engine_ratings WHERE comparison_id=? AND owner_email=?",
+                    (r["comparison_id"], owner),
+                ).fetchall()
+                out.append(self._row_to_comparison(r, [self._row_to_rating(rr) for rr in rrows]))
+            return out
+
+    def update_engine_comparison(
+        self,
+        owner_email: str,
+        comparison_id: str,
+        *,
+        entries: Optional[List[Dict[str, Any]]] = None,
+        status: Optional[str] = None,
+    ) -> Optional[Dict[str, Any]]:
+        owner = _norm_email(owner_email)
+        now = _now_iso()
+        with self._tx() as conn:
+            row = conn.execute(
+                "SELECT * FROM studio_engine_comparisons WHERE comparison_id=? AND owner_email=?",
+                (comparison_id, owner),
+            ).fetchone()
+            if not row:
+                return None
+            new_entries = _safe_json_dumps(entries) if entries is not None else row["entries_json"]
+            new_status = status if status is not None else row["status"]
+            conn.execute(
+                "UPDATE studio_engine_comparisons SET entries_json=?, status=?, updated_at=? WHERE comparison_id=? AND owner_email=?",
+                (new_entries, new_status, now, comparison_id, owner),
+            )
+            self._bump_revision(conn)
+        return self.get_engine_comparison(owner, comparison_id)
+
+    def save_engine_rating(
+        self,
+        owner_email: str,
+        *,
+        comparison_id: str,
+        engine_id: str,
+        track_id: str = "",
+        scores: Optional[Dict[str, int]] = None,
+        notes: str = "",
+    ) -> Dict[str, Any]:
+        owner = _norm_email(owner_email)
+        # Validar estrictamente estrellas 1..5 únicamente sobre los 8 criterios subjetivos personales
+        allowed_keys = {
+            "realismo_vocal",
+            "pronunciacion",
+            "armonias",
+            "realismo_instrumental",
+            "fidelidad_estilo",
+            "calidad_mezcla",
+            "creatividad",
+            "resultado_general",
+        }
+        clean_scores: Dict[str, int] = {}
+        for k, v in (scores or {}).items():
+            if k in allowed_keys:
+                try:
+                    iv = int(v)
+                    if 1 <= iv <= 5:
+                        clean_scores[k] = iv
+                except Exception:
+                    pass
+        now = _now_iso()
+        with self._tx() as conn:
+            comp = conn.execute(
+                "SELECT 1 FROM studio_engine_comparisons WHERE comparison_id=? AND owner_email=?",
+                (comparison_id, owner),
+            ).fetchone()
+            if not comp:
+                raise ValueError("Comparación no encontrada o no pertenece al usuario.")
+            existing = conn.execute(
+                "SELECT rating_id FROM studio_engine_ratings WHERE comparison_id=? AND owner_email=? AND engine_id=? AND track_id=?",
+                (comparison_id, owner, engine_id, track_id or ""),
+            ).fetchone()
+            if existing:
+                rid = existing["rating_id"]
+                conn.execute(
+                    "UPDATE studio_engine_ratings SET scores_json=?, notes=?, updated_at=? WHERE rating_id=?",
+                    (_safe_json_dumps(clean_scores), (notes or "")[:1000], now, rid),
+                )
+            else:
+                rid = f"rat_{uuid.uuid4().hex[:14]}"
+                conn.execute(
+                    """
+                    INSERT INTO studio_engine_ratings (
+                        rating_id, comparison_id, owner_email, engine_id, track_id,
+                        scores_json, notes, created_at, updated_at
+                    ) VALUES (?,?,?,?,?,?,?,?,?)
+                    """,
+                    (rid, comparison_id, owner, engine_id, track_id or "", _safe_json_dumps(clean_scores), (notes or "")[:1000], now, now),
+                )
+            conn.execute(
+                "UPDATE studio_engine_comparisons SET updated_at=? WHERE comparison_id=?",
+                (now, comparison_id),
+            )
+            self._bump_revision(conn)
+            row = conn.execute("SELECT * FROM studio_engine_ratings WHERE rating_id=?", (rid,)).fetchone()
+        return self._row_to_rating(row)
+
+    def delete_engine_comparison(self, owner_email: str, comparison_id: str) -> bool:
+        owner = _norm_email(owner_email)
+        now = _now_iso()
+        with self._tx() as conn:
+            ex = conn.execute(
+                "SELECT 1 FROM studio_engine_comparisons WHERE comparison_id=? AND owner_email=?",
+                (comparison_id, owner),
+            ).fetchone()
+            if not ex:
+                return False
+            conn.execute("DELETE FROM studio_engine_ratings WHERE comparison_id=? AND owner_email=?", (comparison_id, owner))
+            conn.execute("DELETE FROM studio_engine_comparisons WHERE comparison_id=? AND owner_email=?", (comparison_id, owner))
+            conn.execute(
+                "INSERT OR REPLACE INTO studio_tombstones (entity_key, entity_type, entity_id, owner_email, deleted_at) VALUES (?,?,?,?,?)",
+                (f"comparison:{comparison_id}", "comparison", comparison_id, owner, now),
+            )
+            self._bump_revision(conn)
+        return True
+
+    # ------------------------------------------------------------------
     # 8. CLOUD SNAPSHOT & ANTI-STALE MERGE PARA GOOGLE DRIVE
     # ------------------------------------------------------------------
     def export_cloud_snapshot(self) -> Dict[str, Any]:
@@ -1906,6 +2158,8 @@ class StudioStore:
                 "studio_album_projects",
                 "studio_album_tracks",
                 "studio_discography_editions",
+                "studio_engine_comparisons",
+                "studio_engine_ratings",
                 "studio_tombstones",
             ):
                 tables[tbl] = [dict(r) for r in conn.execute(f"SELECT * FROM {tbl}").fetchall()]
@@ -1931,12 +2185,15 @@ class StudioStore:
             "studio_album_projects": "album_id",
             "studio_album_tracks": "album_track_id",
             "studio_discography_editions": "edition_id",
+            "studio_engine_comparisons": "comparison_id",
+            "studio_engine_ratings": "rating_id",
             "studio_tombstones": "entity_key",
         }
         tomb_prefix_map = {
             "studio_artist_profiles": "artist:",
             "studio_album_projects": "album:",
             "studio_discography_editions": "edition:",
+            "studio_engine_comparisons": "comparison:",
         }
         with self._tx() as conn:
             # 1. Incorporar lápidas primero
@@ -1964,6 +2221,8 @@ class StudioStore:
                 "studio_album_projects",
                 "studio_album_tracks",
                 "studio_discography_editions",
+                "studio_engine_comparisons",
+                "studio_engine_ratings",
             ):
                 pk = pk_map[tbl]
                 valid_cols = [r["name"] for r in conn.execute(f"PRAGMA table_info({tbl})").fetchall()]

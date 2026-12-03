@@ -1332,8 +1332,8 @@ class TestStudioVirtualSixSelectors(unittest.IsolatedAsyncioTestCase):
 
         # 3) Componentes compartidos preservados
         for required in (
-            'id="engineCardUdio"',
-            "IA Musical Completa (Udio)",
+            'id="multiEngineHost"',
+            "Motor de Inteligencia Musical",
             'id="chkNoLatin"',
             "function buildGenerationStylePayload(",
             'id="styleFinalPreviewSection"',
@@ -1400,7 +1400,7 @@ class TestStudioVirtualSixSelectors(unittest.IsolatedAsyncioTestCase):
 
         # 2) Componentes protegidos siguen intactos en index.html y en disco
         for required in [
-            'id="engineCardUdio"',
+            'id="multiEngineHost"',
             'id="libList"',
             'data-category="instrumental"',
             'id="styleFinalPreviewSection"',
