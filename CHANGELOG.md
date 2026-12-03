@@ -1,5 +1,33 @@
 # Changelog — Rodrix Music Creator 4.0 / Rodrix Music Experience
 
+## [2.2.1] - 2026-12-03
+
+### Hotfix: Compositor Automático de Letras con IA Generativa + Eliminación de Melodías MIDI & Himnario (sin requerir reinstalar APK 2.1.0)
+- **Corrección conceptual y nuevo Compositor Automático de Letras (`lyrics_composer_engine.py`, `app.py`, `index.html`)**:
+  - Transformada la pestaña **Prompt Lyrics** en el **Compositor inteligente de letras**: ahora compone directamente letras musicales originales completas listas para cantar (`[Verse 1]`, `[Pre-Chorus]`, `[Chorus]`, `[Verse 2]`, `[Bridge]`, `[Final Chorus]`) en lugar de generar instrucciones descriptivas sobre cómo escribir la canción.
+  - Implementado motor generativo multi-proveedor asíncrono (`lyrics_composer_engine.py`, REST `httpx`) con prioridad costo cero y sin consumir créditos de UdioAPI:
+    1. `GEMINI_API_KEY` (`gemini-2.5-flash`, capa gratuita Google AI Studio, opcional vía variable de entorno en Render).
+    2. `GROQ_API_KEY` (`llama-3.3-70b-versatile`, capa gratuita Groq Cloud, opcional).
+    3. `OPENROUTER_API_KEY` (`meta-llama/llama-3.3-70b-instruct:free`, opcional).
+    4. `OPENAI_API_KEY` (`gpt-4o-mini`, opcional).
+    5. **Pollinations Generative Text API** (`https://text.pollinations.ai/openai`, modelo `openai`, costo \$0 sin tarjeta de crédito ni clave obligatoria, operativo de fábrica; o `POLLINATIONS_API_KEY` opcional).
+  - Admite cualquier temática musical (alabanza, amor, desamor, amistad, infancia, nostalgia, superación, humor, historias libres) con descripción libre suficiente y parámetros opcionales ampliados (género musical, duración aproximada, palabras obligatorias, idioma, emociones, perspectiva, rima y estructura musical personalizada).
+  - Salvaguardas integradas: detección automática contra instrucciones descriptivas o textos de error de proveedor, respeto del límite real de UdioAPI (`<= 5.000` caracteres para letra y `<= 100` para título) con recorte únicamente en límites de estrofa sin truncar versos, bloqueo anti-doble clic, indicador de procesamiento y mensajes de error claros (HTTP `429` con `Retry-After` y HTTP `503`).
+- **Generación automática de título independiente y regeneración creativa (`lyrics_composer_engine.py`, `index.html`)**:
+  - Campo independiente y editable **Título generado (editable)** con botón **Copiar título** y casilla **Conservar título al regenerar**.
+  - **Regenerar letra** envía la letra y el título previos junto con directivas creativas y semillas aleatorias para componer una canción completamente distinta en versos, imágenes, rimas, estribillo y título, manteniendo la temática, idioma, palabras obligatorias y estructura solicitadas.
+  - **Copiar al portapapeles** copia exclusivamente la letra preservando saltos de línea y etiquetas; **Usar en Crear** navega a `Crear`, transfiere letra y título (sin insertar el título dentro del cuerpo de la letra), actualiza el contador en vivo `#createLyricsCharCount`, solicita confirmación antes de sobrescribir contenido existente y nunca inicia automáticamente la generación musical.
+- **Prompt Style preservado intacto (`prompt_studio_engine.py`, `app.py`, `index.html`)**:
+  - Mantenido sin alteraciones funcionales el Motor Semántico Musical Local, sus 14 presets, BPM, exclusiones anti-contradicción, integración con *Estudio Virtual*, *Asistente de Acordes* y **STYLE FINAL**.
+- **Eliminación definitiva de Melodías MIDI & Himnario (`index.html`, `app.py`, `requirements.txt`)**:
+  - Retirado completamente de la navegación izquierda (`#nav-partituras`), barra inferior móvil (`#bnav-partituras`), vista `#view-partituras`, badge `#loadedSkeletonBadge` en `Crear`, estilos CSS exclusivos (`.piano-roll-*`, `.hymn-*`, `.album-stitcher-card`) y toda la lógica JavaScript asociada (`selectedSheetFiles`, `scannedHymnsData`, `drawPianoRollDemo`, `loadCuratedHymn`, `openAlbumStitcherModal`, etc.).
+  - Retirados del backend los endpoints y componentes exclusivos: `HYMNAL_KNOWLEDGE_BASE`, `BATCH_TASKS`, `parse_ocr_lyrics`, `midi_to_audio_wave`, `analyze_sheet_music_file`, `run_batch_worker`, `POST /api/scan_sheet_music`, `POST /api/batch_generate`, `GET /api/batch_status/{batch_id}` y `POST /api/merge_continuous_album` (todos responden ahora HTTP `404`).
+  - Eliminadas las dependencias Python exclusivas no utilizadas (`pydub`, `fal-client`), preservando `mido` y `free_instruments_engine.py` (dependencias compartidas de instrumentación virtual), así como todas las canciones existentes, biblioteca musical, SQLite Schema v2 y Google Drive.
+- **Limpieza de pruebas heredadas, versionado y regresión (`tests/`)**:
+  - Sustituidas las 3 pruebas heredadas fallidas de `tests/test_hymn_restoration.py` (endpoint retirado `/api/hymn_production/restore`) y las 2 pruebas obsoletas de pantalla 2 en `tests/test_phase2_studio_pro.py` por verificaciones de discontinuación limpia.
+  - Versión web actualizada a **2.2.1** en `app.py` (`/api/version`, `/api/health` y modal *Mi Perfil*); APK Android preservada intacta en **2.1.0** (`versionCode 3`, SHA-256 sin cambios).
+  - Ejecutadas pruebas reales en vivo de composición de letras (11 escenarios + 3 regeneraciones), suite completa Python, pruebas JUnit Android y regresión E2E en Chrome y Edge.
+
 ## [2.2.0] - 2026-12-03
 
 ### Nueva sección Prompt, optimización de navegación, limpieza de Crear y versión centralizada (sin requerir reinstalar APK 2.1.0)

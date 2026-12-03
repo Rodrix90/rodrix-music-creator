@@ -25,11 +25,6 @@ from authlib.integrations.starlette_client import OAuth
 from fastapi.staticfiles import StaticFiles
 
 try:
-    import fal_client
-except ImportError:
-    fal_client = None
-
-try:
     import music_engine_adapter
     from music_engine_adapter import get_music_engine, engine_registry, MusicEngineError
 except ImportError:
@@ -55,6 +50,11 @@ try:
     import prompt_studio_engine
 except ImportError:
     prompt_studio_engine = None
+
+try:
+    import lyrics_composer_engine
+except ImportError:
+    lyrics_composer_engine = None
 
 # Cargar variables de entorno en desarrollo local (en Render se inyectan en el entorno del contenedor)
 if not os.environ.get("RENDER"):
@@ -2264,7 +2264,7 @@ _MUSIC_EXP_PENDING_SYNC_TASK = None
 _MUSIC_EXP_PENDING_MIN_DELAY = 60.0
 _MUSIC_EXP_SYNC_LOCK = None
 RODRIX_PRODUCT_NAME = "RODRIX MUSIC CREATOR"
-RODRIX_WEB_VERSION = "2.2.0"
+RODRIX_WEB_VERSION = "2.2.1"
 RODRIX_APK_VERSION_NAME = "2.1.0"
 RODRIX_APK_VERSION_CODE = 3
 
@@ -8001,6 +8001,8 @@ async def api_health_check():
             "SECRET_KEY": bool(os.environ.get("SECRET_KEY", "").strip()),
             "UDIO_API_KEY": bool(os.environ.get("UDIO_API_KEY", "").strip()),
             "FAL_KEY": bool(os.environ.get("FAL_KEY", "").strip()),
+            "GEMINI_API_KEY": bool(os.environ.get("GEMINI_API_KEY", "").strip()),
+            "GROQ_API_KEY": bool(os.environ.get("GROQ_API_KEY", "").strip()),
             "GOOGLE_CLIENT_SECRET": bool(os.environ.get("GOOGLE_CLIENT_SECRET", "").strip()),
             "GOOGLE_DRIVE_REFRESH_TOKEN": bool(os.environ.get("GOOGLE_DRIVE_REFRESH_TOKEN", "").strip()),
         },
@@ -8030,8 +8032,11 @@ async def api_health_check():
         "prompt_studio": {
             "enabled": prompt_studio_engine is not None,
             "engine": getattr(prompt_studio_engine, "ENGINE_ID", None) if prompt_studio_engine is not None else None,
+            "style_engine": getattr(prompt_studio_engine, "ENGINE_ID", None) if prompt_studio_engine is not None else None,
+            "lyrics_composer": lyrics_composer_engine.get_composer_status() if lyrics_composer_engine is not None else {"enabled": False},
             "zero_cost": True
         },
+        "midi_himnario_discontinued": True,
         "music_experience": {
             "enabled": MUSIC_EXPERIENCE_STORE is not None,
             "store_ready": bool(
@@ -8055,22 +8060,25 @@ async def api_app_version():
     )
 
 # ==============================================================================
-# PROMPT STUDIO — GENERADOR SEMÁNTICO LOCAL DE PROMPT LYRICS Y PROMPT STYLE (0 CRÉDITOS)
+# PROMPT STUDIO — COMPOSITOR DE LETRAS (IA GENERATIVA) Y PROMPT STYLE (0 CRÉDITOS UDIO)
 # ==============================================================================
 
 @app.get("/api/prompt-studio/presets")
 async def api_prompt_studio_presets(current_user: str = Depends(get_current_user)):
     if prompt_studio_engine is None:
         raise HTTPException(status_code=503, detail="Módulo Prompt Studio no disponible.")
+    payload = prompt_studio_engine.get_prompt_studio_presets()
+    if lyrics_composer_engine is not None:
+        payload["lyrics_composer"] = lyrics_composer_engine.get_composer_status()
     return JSONResponse(
-        content={"status": "success", **prompt_studio_engine.get_prompt_studio_presets()},
+        content={"status": "success", **payload},
         headers={"Cache-Control": "no-store, no-cache, must-revalidate"},
     )
 
 @app.post("/api/prompt-studio/lyrics")
 async def api_prompt_studio_generate_lyrics(request: Request, current_user: str = Depends(get_current_user)):
-    if prompt_studio_engine is None:
-        raise HTTPException(status_code=503, detail="Módulo Prompt Studio no disponible.")
+    if lyrics_composer_engine is None:
+        raise HTTPException(status_code=503, detail="Compositor automático de letras no disponible.")
     try:
         data = await request.json()
     except Exception:
@@ -8078,9 +8086,20 @@ async def api_prompt_studio_generate_lyrics(request: Request, current_user: str 
     if not isinstance(data, dict):
         raise HTTPException(status_code=400, detail="Payload inválido.")
     try:
-        result = prompt_studio_engine.generate_lyrics_prompt(data)
-    except ValueError as e:
+        result = await lyrics_composer_engine.compose_original_lyrics(data)
+    except lyrics_composer_engine.LyricsComposerValidationError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    except lyrics_composer_engine.LyricsComposerRateLimitError as e:
+        return JSONResponse(
+            status_code=429,
+            content={"detail": str(e), "retry_after_sec": e.retry_after_sec},
+            headers={
+                "Cache-Control": "no-store, no-cache, must-revalidate",
+                "Retry-After": str(e.retry_after_sec),
+            },
+        )
+    except lyrics_composer_engine.LyricsComposerUnavailableError as e:
+        raise HTTPException(status_code=503, detail=str(e))
     return JSONResponse(
         content={"status": "success", **result},
         headers={"Cache-Control": "no-store, no-cache, must-revalidate"},
@@ -9156,888 +9175,6 @@ async def auth_callback(request: Request):
 async def api_logout(request: Request):
     request.session.pop('user', None)
     return RedirectResponse(url="/login")
-
-# ==============================================================================
-# ESCÁNER DE PARTITURAS & GENERADOR DE HIMNARIOS (OMR + BATCH + ÁLBUM 1 HORA)
-# ==============================================================================
-try:
-    from pydub import AudioSegment
-    if os.path.exists("ffmpeg.exe"):
-        AudioSegment.converter = os.path.abspath("ffmpeg.exe")
-except ImportError:
-    AudioSegment = None
-
-HYMNAL_KNOWLEDGE_BASE = {
-    "15": {
-        "title": "Firmes Y Adelante",
-        "english_title": "Onward, Christian Soldiers",
-        "key": "Eb Major (Mi bemol Mayor)",
-        "meter": "4/4",
-        "tempo": "Marcial Majestuoso (100 BPM)",
-        "chords": "Eb - Bb7 - Eb - Ab - Eb - Bb - Eb",
-        "style_tags": "triumphant sacred Christian march hymn in 4/4 meter, majestic brass choir, pipe organ, marching snare drum rolls, soaring strings and full congregational choir, heroic uplifting and resolute tempo 100 BPM",
-        "lyrics": """[Verse 1]
-Firmes y adelante, huestes de la fe,
-Sin temor alguno, que Jesús nos ve.
-Jefe soberano, Cristo al frente va,
-Y la regia enseña tremolando está.
-
-[Chorus]
-Firmes y adelante, huestes de la fe,
-Sin temor alguno, que Jesús nos ve.
-
-[Verse 2]
-Al sagrado nombre de nuestro adalid,
-Tiembla el enemigo y huye de la lid.
-Nuestra es la victoria, dad a Dios loor,
-Y óiganlo los ecos del contorno en derredor.
-
-[Chorus]
-Firmes y adelante, huestes de la fe,
-Sin temor alguno, que Jesús nos ve.
-
-[Verse 3]
-Muévase potente la iglesia de Dios,
-De los ya gloriosos marchamos en pos.
-Somos un solo cuerpo y uno es el Señor,
-Una la esperanza y uno nuestro amor.
-
-[Chorus]
-Firmes y adelante, huestes de la fe,
-Sin temor alguno, que Jesús nos ve.
-
-[Verse 4]
-Tronos y coronas pueden perecer,
-De Jesús la iglesia firme ha de ser.
-Nada en contra de ella prevalecerá,
-Porque la promesa nunca faltará.
-
-[Chorus]
-Firmes y adelante, huestes de la fe,
-Sin temor alguno, que Jesús nos ve."""
-    },
-    "firmes_y_adelante": {
-        "title": "Firmes Y Adelante",
-        "english_title": "Onward, Christian Soldiers",
-        "key": "Eb Major (Mi bemol Mayor)",
-        "meter": "4/4",
-        "tempo": "Marcial Majestuoso (100 BPM)",
-        "chords": "Eb - Bb7 - Eb - Ab - Eb - Bb - Eb",
-        "style_tags": "triumphant sacred Christian march hymn in 4/4 meter, majestic brass choir, pipe organ, marching snare drum rolls, soaring strings and full congregational choir, heroic uplifting and resolute tempo 100 BPM",
-        "lyrics": """[Verse 1]
-Firmes y adelante, huestes de la fe,
-Sin temor alguno, que Jesús nos ve.
-Jefe soberano, Cristo al frente va,
-Y la regia enseña tremolando está.
-
-[Chorus]
-Firmes y adelante, huestes de la fe,
-Sin temor alguno, que Jesús nos ve.
-
-[Verse 2]
-Al sagrado nombre de nuestro adalid,
-Tiembla el enemigo y huye de la lid.
-Nuestra es la victoria, dad a Dios loor,
-Y óiganlo los ecos del contorno en derredor.
-
-[Chorus]
-Firmes y adelante, huestes de la fe,
-Sin temor alguno, que Jesús nos ve.
-
-[Verse 3]
-Muévase potente la iglesia de Dios,
-De los ya gloriosos marchamos en pos.
-Somos un solo cuerpo y uno es el Señor,
-Una la esperanza y uno nuestro amor.
-
-[Chorus]
-Firmes y adelante, huestes de la fe,
-Sin temor alguno, que Jesús nos ve.
-
-[Verse 4]
-Tronos y coronas pueden perecer,
-De Jesús la iglesia firme ha de ser.
-Nada en contra de ella prevalecerá,
-Porque la promesa nunca faltará.
-
-[Chorus]
-Firmes y adelante, huestes de la fe,
-Sin temor alguno, que Jesús nos ve."""
-    },
-    "297": {
-        "title": "¡Oh, Sí, Quiero Verle!",
-        "english_title": "O I Want to See Him",
-        "key": "Ab Major (La bemol Mayor)",
-        "meter": "12/8",
-        "tempo": "Lento Devocional (54 BPM en compás 12/8)",
-        "chords": "Ab - Db - Ab - Eb7 - C7 - Fm - Bb7",
-        "style_tags": "slow reverent traditional Christian worship hymn, strictly in 12/8 compound meter, slow andante gospel hymn tempo, 54 BPM dotted-quarter note, key of Ab Major, uplifting church choir singing in unison, grand Vienna Philharmonic orchestral strings and piano, unhurried sacred pacing, zero rush, faithful to hymn 297 melody",
-        "audio_skeleton": "/assets/skeletons/hymn_297.mp3",
-        "skeleton_file": "assets/skeletons/hymn_297.mp3",
-        "lyrics": """[Verse 1]
-Voy feliz al dulce hogar, por fe en Jesús,
-Y luchando a traer almas a la luz;
-Dardos encendidos mil vienen contra mí,
-Mas yo sé, por la fe, venceré aquí.
-
-[Chorus]
-¡Oh sí, quiero verle, ver al Salvador,
-Quiero ver su rostro lleno de amor!
-En aquel gran día yo he de cantar,
-Ya pasó todo afán, todo mi pesar.
-
-[Verse 2]
-En las olas del turbión Cristo guardará,
-Mi barquilla, y guiará hasta el puerto allá;
-Yo tranquilo puedo estar, mi piloto es él,
-Es mi Rey, tengo fe, sé que él es fiel.
-
-[Chorus]
-¡Oh sí, quiero verle, ver al Salvador,
-Quiero ver su rostro lleno de amor!
-En aquel gran día yo he de cantar,
-Ya pasó todo afán, todo mi pesar.
-
-[Verse 3]
-En servir al Salvador por los valles voy,
-Donde muchas sombras hay, más seguro estoy;
-Muchos triunfos obtendré, nunca faltará,
-Mi Jesús, es la luz, él me sostendrá.
-
-[Chorus]
-¡Oh sí, quiero verle, ver al Salvador,
-Quiero ver su rostro lleno de amor!
-En aquel gran día yo he de cantar,
-Ya pasó todo afán, todo mi pesar."""
-    },
-    "sublime_gracia": {
-        "title": "Sublime Gracia",
-        "english_title": "Amazing Grace",
-        "key": "G Major (Sol Mayor)",
-        "meter": "3/4",
-        "tempo": "Andante (76 BPM)",
-        "chords": "G - G7 - C - G - Em - D7 - G",
-        "style_tags": "traditional sacred hymn in 3/4 waltz lilt, acoustic church organ and strings, reverent and solemn",
-        "lyrics": """[Verse 1]
-Sublime gracia del Señor,
-Que a un infeliz salvó;
-Fui ciego mas hoy miro yo,
-Perdido y él me halló.
-
-[Verse 2]
-Su gracia me enseñó a temer,
-Mis dudas ahuyentó;
-¡Oh, cuán precioso fue a mi ser
-Al dar mi corazón!
-
-[Verse 3]
-En los peligros o aflicción
-Que yo he tenido aquí,
-Su gracia siempre me libró
-Y me guiará feliz."""
-    },
-    "cuan_grande_es_el": {
-        "title": "Cuán Grande es Él",
-        "english_title": "How Great Thou Art",
-        "key": "Bb Major (Si bemol Mayor)",
-        "meter": "4/4",
-        "tempo": "Majestuoso (72 BPM)",
-        "chords": "Bb - Eb - Bb - F7 - Bb",
-        "style_tags": "grand classical symphony orchestra worship hymn in 4/4 time, majestic brass swells, soaring strings, concert timpani",
-        "lyrics": """[Verse 1]
-Señor, mi Dios, al contemplar los cielos,
-El firmamento y las estrellas mil,
-Al oír tu voz en los potentes truenos
-Y ver brillar al sol en su cenit.
-
-[Chorus]
-Mi corazón entona la canción:
-¡Cuán grande es él! ¡Cuán grande es él!
-Mi corazón entona la canción:
-¡Cuán grande es él! ¡Cuán grande es él!
-
-[Verse 2]
-Al recorrer los montes y los valles
-Y ver las bellas flores al pasar,
-Al escuchar el canto de las aves
-Y el murmurar del claro manantial.
-
-[Chorus]
-Mi corazón entona la canción:
-¡Cuán grande es él! ¡Cuán grande es él!
-Mi corazón entona la canción:
-¡Cuán grande es él! ¡Cuán grande es él!"""
-    },
-    "castillo_fuerte": {
-        "title": "Castillo Fuerte Es Nuestro Dios",
-        "english_title": "A Mighty Fortress Is Our God",
-        "key": "C Major (Do Mayor)",
-        "meter": "4/4",
-        "tempo": "Solemne (88 BPM)",
-        "chords": "C - F - G - Am - Dm - G7 - C",
-        "style_tags": "solemn traditional pipe organ hymn in 4/4, 4-part choir harmony, majestic cathedral acoustics",
-        "lyrics": """[Verse 1]
-Castillo fuerte es nuestro Dios,
-Defensa y buen escudo;
-Con su poder nos librará
-En este trance agudo.
-Con furia y con afán
-Acósanos Satán;
-Por armas deja ver
-Astucia y gran poder;
-Cual él no hay en la tierra.
-
-[Verse 2]
-Luchar debemos con valor,
-Confiando en su promesa;
-Él es el fuerte vencedor,
-Nuestra eterna fortaleza.
-Jesús el Capitán,
-El Rey de nuestro afán,
-Él triunfará al final,
-Venciendo todo mal,
-Y reinará por siempre."""
-    },
-    "en_la_cruz": {
-        "title": "En la Cruz",
-        "english_title": "At the Cross",
-        "key": "Eb Major (Mi bemol Mayor)",
-        "meter": "4/4",
-        "tempo": "Moderato (84 BPM)",
-        "chords": "Eb - Ab - Eb - Bb7 - Eb",
-        "style_tags": "uplifting church hymn in 4/4 time, piano and acoustic rhythm guitar, sincere congregational choir",
-        "lyrics": """[Verse 1]
-Me hirió el pecado, fui a Jesús,
-Mostrele mi dolor;
-Perdido, errante, vi su luz,
-Bendíjome en su amor.
-
-[Chorus]
-En la cruz, en la cruz,
-Do primero vi la luz,
-Y las manchas de mi alma yo lavé;
-Fue allí por fe do vi a Jesús,
-Y siempre feliz con él seré.
-
-[Verse 2]
-Venció la muerte con poder,
-Y al cielo se exaltó;
-Confiar en él es mi placer,
-Morir no temo yo.
-
-[Chorus]
-En la cruz, en la cruz,
-Do primero vi la luz,
-Y las manchas de mi alma yo lavé;
-Fue allí por fe do vi a Jesús,
-Y siempre feliz con él seré."""
-    }
-}
-
-BATCH_TASKS = {}
-
-def parse_ocr_lyrics(raw) -> str:
-    if not raw:
-        return ""
-    if isinstance(raw, str):
-        # Deshacer separación de sílabas por guiones (ej. dul-ce -> dulce, a-de-lan-te -> adelante)
-        cleaned = re.sub(r'([a-zA-ZáéíóúÁÉÍÓÚñÑ])\s*-\s*([a-zA-ZáéíóúÁÉÍÓÚñÑ])', r'\1\2', raw)
-        return cleaned.strip()
-    if isinstance(raw, list):
-        out = []
-        for item in raw:
-            if isinstance(item, str):
-                cleaned = re.sub(r'([a-zA-ZáéíóúÁÉÍÓÚñÑ])\s*-\s*([a-zA-ZáéíóúÁÉÍÓÚñÑ])', r'\1\2', item).strip()
-                out.append(cleaned)
-            elif isinstance(item, dict):
-                header = item.get("section") or item.get("stanza") or item.get("part") or item.get("title") or ""
-                body = item.get("text") or item.get("lyrics") or item.get("content") or item.get("lines") or ""
-                if isinstance(body, list):
-                    body = "\n".join(str(b).strip() for b in body)
-                body = re.sub(r'([a-zA-ZáéíóúÁÉÍÓÚñÑ])\s*-\s*([a-zA-ZáéíóúÁÉÍÓÚñÑ])', r'\1\2', str(body)).strip()
-                if header and not body.startswith("["):
-                    out.append(f"[{header}]\n{body}")
-                else:
-                    out.append(body)
-            else:
-                out.append(str(item).strip())
-        return "\n\n".join(x for x in out if x).strip()
-    if isinstance(raw, dict):
-        out = []
-        for k, v in raw.items():
-            header = f"[{k}]" if not str(k).startswith("[") else str(k)
-            if isinstance(v, list):
-                v_text = "\n".join(str(x).strip() for x in v)
-            elif isinstance(v, dict):
-                v_text = "\n".join(f"{vk}: {vv}" for vk, vv in v.items())
-            else:
-                v_text = str(v).strip()
-            v_text = re.sub(r'([a-zA-ZáéíóúÁÉÍÓÚñÑ])\s*-\s*([a-zA-ZáéíóúÁÉÍÓÚñÑ])', r'\1\2', v_text)
-            out.append(f"{header}\n{v_text}")
-        return "\n\n".join(x for x in out if x).strip()
-    return str(raw).strip()
-
-def midi_to_audio_wave(mid_bytes: bytes, sample_rate: int = 44100) -> bytes:
-    """Sintetiza notas de un archivo MIDI en un audio WAV fiel de alta fidelidad (piano/órgano)"""
-    import io
-    import wave
-    import numpy as np
-    import mido
-
-    mid = mido.MidiFile(file=io.BytesIO(mid_bytes))
-
-    current_time = 0.0
-    active_notes = {}  # (note, channel) -> (start_time, velocity)
-    note_events = []   # (note, start_time, duration, velocity)
-
-    for msg in mid:
-        current_time += msg.time
-        if msg.type == 'note_on' and msg.velocity > 0:
-            active_notes[(msg.note, msg.channel)] = (current_time, msg.velocity)
-        elif (msg.type == 'note_off') or (msg.type == 'note_on' and msg.velocity == 0):
-            key = (msg.note, msg.channel)
-            if key in active_notes:
-                start_t, vel = active_notes.pop(key)
-                dur = max(0.08, current_time - start_t)
-                note_events.append((msg.note, start_t, dur, vel))
-
-    for (note, ch), (start_t, vel) in active_notes.items():
-        dur = max(0.08, current_time - start_t)
-        note_events.append((note, start_t, dur, vel))
-
-    total_duration = max(current_time + 1.2, 2.0)
-    total_samples = int(total_duration * sample_rate)
-    audio = np.zeros(total_samples, dtype=np.float32)
-
-    for note, start_t, dur, vel in note_events:
-        freq = 440.0 * (2.0 ** ((note - 69) / 12.0))
-        start_sample = int(start_t * sample_rate)
-        sounding_dur = dur + 0.3
-        note_samples = int(sounding_dur * sample_rate)
-        if start_sample >= total_samples:
-            continue
-        actual_samples = min(note_samples, total_samples - start_sample)
-        if actual_samples <= 0:
-            continue
-
-        t = np.linspace(0, sounding_dur, note_samples)[:actual_samples]
-        amp = (vel / 127.0) * 0.35
-        envelope = np.exp(-t * 2.2)
-        wave_arr = (
-            np.sin(2 * np.pi * freq * t) * 0.55 +
-            np.sin(2 * np.pi * freq * 2 * t) * 0.25 +
-            np.sin(2 * np.pi * freq * 3 * t) * 0.12 +
-            np.sin(2 * np.pi * freq * 4 * t) * 0.08
-        ) * envelope * amp
-
-        audio[start_sample:start_sample + actual_samples] += wave_arr
-
-    max_val = np.max(np.abs(audio))
-    if max_val > 0.01:
-        audio = (audio / max_val) * 0.92
-
-    audio_int16 = (audio * 32767).astype(np.int16)
-    out_buf = io.BytesIO()
-    with wave.open(out_buf, 'wb') as wf:
-        wf.setnchannels(1)
-        wf.setsampwidth(2)
-        wf.setframerate(sample_rate)
-        wf.writeframes(audio_int16.tobytes())
-    return out_buf.getvalue()
-
-async def extract_score_metadata(filename: str, content: bytes) -> dict:
-    fname_lower = filename.lower()
-    clean_name = os.path.splitext(filename)[0].replace("_", " ").replace("-", " ").title()
-    # 0. Procesamiento directo de archivos MIDI (.mid / .midi) de Hymnary.org o secuencias
-    if fname_lower.endswith((".mid", ".midi")):
-        try:
-            import io
-            import mido
-            mid = mido.MidiFile(file=io.BytesIO(content))
-
-            bpm = 100
-            meter = "4/4"
-            key = "Do Mayor (C Major)"
-            midi_lyrics_list = []
-
-            for track in mid.tracks:
-                for msg in track:
-                    if msg.type == 'set_tempo':
-                        bpm = round(mido.tempo2bpm(msg.tempo))
-                    elif msg.type == 'time_signature':
-                        meter = f"{msg.numerator}/{msg.denominator}"
-                    elif msg.type == 'key_signature':
-                        key = f"{msg.key}"
-                    elif msg.type in ('lyrics', 'text'):
-                        txt = str(msg.text).strip()
-                        if txt and not txt.startswith('@') and len(txt) < 100:
-                            midi_lyrics_list.append(txt)
-
-            wav_bytes = midi_to_audio_wave(content)
-            sk_id = str(uuid.uuid4())[:8]
-            os.makedirs("assets/skeletons", exist_ok=True)
-            sk_filename = f"midi_{sk_id}.wav"
-            sk_path = os.path.join("assets", "skeletons", sk_filename)
-            with open(sk_path, "wb") as f_sk:
-                f_sk.write(wav_bytes)
-
-            sk_url = f"/assets/skeletons/{sk_filename}"
-            clean_name = os.path.splitext(filename)[0].replace("_", " ").replace("-", " ").title()
-
-            # Comprobar si coincide con himno de nuestra base de conocimiento
-            matched_kb = None
-            for hid, hdata in HYMNAL_KNOWLEDGE_BASE.items():
-                title_words = [w.lower() for w in hdata["title"].split() if len(w) > 4]
-                if hid in fname_lower or any(w in fname_lower for w in title_words):
-                    matched_kb = hdata
-                    break
-
-            if matched_kb:
-                final_title = matched_kb["title"]
-                final_lyrics = matched_kb["lyrics"]
-                final_key = matched_kb["key"]
-                final_style = matched_kb["style_tags"]
-            else:
-                final_title = clean_name
-                joined_mid_lyrics = " ".join(midi_lyrics_list).strip()
-                if len(joined_mid_lyrics) > 20:
-                    final_lyrics = f"[Verse 1]\n{joined_mid_lyrics}"
-                else:
-                    final_lyrics = f"[Verse 1]\nEscribe o pega aquí la letra para: {clean_name}..."
-                final_key = key
-                final_style = f"sacred traditional Christian worship hymn, strictly following melodic guide in {meter} time, tempo {bpm} BPM, key of {final_key}, grand symphonic orchestra strings, pipe organ and worship choir in unison"
-
-            return {
-                "id": sk_id,
-                "filename": filename,
-                "title": final_title,
-                "key": final_key,
-                "meter": meter,
-                "tempo": f"{bpm} BPM",
-                "chords": "Melodía y acordes exactos del archivo MIDI",
-                "lyrics": final_lyrics,
-                "suggested_style": final_style,
-                "audio_skeleton": sk_url,
-                "skeleton_file": sk_path
-            }
-        except Exception as midi_err:
-            print(f"[MIDI Parser Error] {filename}: {midi_err}")
-
-
-
-    # 1. Comprobar si coincide con himnos conocidos del himnario por nombre de archivo
-    for hid, hdata in HYMNAL_KNOWLEDGE_BASE.items():
-        title_words = hdata["title"].lower().split()
-        eng_words = hdata.get("english_title", "").lower().split()
-        if (hid in fname_lower or
-            any(w in fname_lower for w in title_words if len(w) > 4) or
-            any(w in fname_lower for w in eng_words if len(w) > 4)):
-            return {
-                "id": str(uuid.uuid4())[:8],
-                "filename": filename,
-                "title": hdata["title"],
-                "key": hdata["key"],
-                "meter": hdata["meter"],
-                "tempo": hdata["tempo"],
-                "chords": hdata["chords"],
-                "lyrics": hdata["lyrics"],
-                "suggested_style": hdata["style_tags"],
-                "audio_skeleton": hdata.get("audio_skeleton", ""),
-                "skeleton_file": hdata.get("skeleton_file", "")
-            }
-
-    # 2. Si es MusicXML / XML:
-    if fname_lower.endswith((".xml", ".musicxml")):
-        try:
-            xml_str = content.decode("utf-8", errors="ignore")
-            title_m = re.search(r'<work-title>(.*?)</work-title>', xml_str) or re.search(r'<movement-title>(.*?)</movement-title>', xml_str)
-            title = title_m.group(1).strip() if title_m else os.path.splitext(filename)[0]
-            beats_m = re.search(r'<beats>(\d+)</beats>', xml_str)
-            beat_type_m = re.search(r'<beat-type>(\d+)</beat-type>', xml_str)
-            meter = f"{beats_m.group(1)}/{beat_type_m.group(1)}" if (beats_m and beat_type_m) else "4/4"
-            lyric_words = re.findall(r'<text>(.*?)</text>', xml_str)
-            clean_lyrics = " ".join(lyric_words) if lyric_words else "[Verse 1]\nLetra extraída de partitura..."
-            return {
-                "id": str(uuid.uuid4())[:8],
-                "filename": filename,
-                "title": title,
-                "key": "Re Mayor (D Major)",
-                "meter": meter,
-                "tempo": "Andante (80 BPM)",
-                "chords": "D - G - A7 - D",
-                "lyrics": f"[Verse 1]\n{clean_lyrics}",
-                "suggested_style": f"sacred classical hymn in {meter} time, traditional church choir and orchestra"
-            }
-        except Exception:
-            pass
-
-    # 3. OCR con Inteligencia Artificial Visual (Fal Vision) para cualquier imagen de partitura:
-    is_image = (
-        fname_lower.endswith((".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tiff")) or
-        content.startswith(b'\xff\xd8') or
-        content.startswith(b'\x89PNG') or
-        (len(content) > 12 and content[:4] == b'RIFF' and content[8:12] == b'WEBP')
-    )
-
-    if is_image and fal_client and (os.environ.get("FAL_KEY") or FAL_KEY):
-        try:
-            mime = "image/png" if content.startswith(b'\x89PNG') else "image/jpeg"
-            img_url = await asyncio.to_thread(fal_client.upload, content, mime)
-
-            ocr_prompt = """Eres un musicólogo experto e hiper-preciso en himnología cristiana y OCR de partituras e himnarios.
-Examina con suma atención la imagen de la partitura. IMPORTANTE: La foto puede provenir de un teléfono móvil y estar rotada de costado, apaisada o vertical. Oriéntala mentalmente para leer la partitura y la letra en la orientación correcta.
-
-Extrae con máxima fidelidad musical y textual:
-1. Número del himno (si aparece arriba a la izquierda, derecha o centro del pentagrama, ej. 15, 297).
-2. Título exacto del himno en español (ej. "Firmes Y Adelante", "¡Oh, Sí, Quiero Verle!").
-3. Tonalidad (armadura de clave: ej. Eb Major / Mi bemol Mayor, Ab Major, Sol Mayor, etc.).
-4. Compás o métrica (ej. 4/4, 12/8, 3/4, 6/8).
-5. Tempo recomendado en BPM (ej. 100 BPM para marcha 4/4, 54 BPM para 12/8 devocional lento, 80 BPM para moderato).
-6. Acordes o progresión armónica (ej. "Eb - Bb7 - Ab - Eb").
-7. Letra completa en español ordenada por estrofas y coro. REGLA CRÍTICA: Une todas las sílabas separadas por guiones en palabras normales completas del español (por ejemplo 'dul-ce' debe ser 'dulce', 'fe-liz' debe ser 'feliz', 'a-de-lan-te' debe ser 'adelante', 'so-be-ra-no' debe ser 'soberano', 'hues-tes' debe ser 'huestes'). Estructura claramente con etiquetas [Verse 1], [Chorus], [Verse 2], [Verse 3], etc.
-
-Responde ÚNICAMENTE con un objeto JSON válido con los campos exactos:
-{
-  "hymn_number": "15",
-  "title": "Firmes Y Adelante",
-  "key": "Eb Major (Mi bemol Mayor)",
-  "meter": "4/4",
-  "tempo": "Marcial Majestuoso (100 BPM)",
-  "chords": "Eb - Bb7 - Ab - Eb",
-  "lyrics": "[Verse 1]\nFirmes y adelante, huestes de la fe...\n\n[Chorus]\nFirmes y adelante, huestes de la fe..."
-}
-No incluyas texto explicativo antes ni después del bloque JSON."""
-
-            res = await asyncio.to_thread(
-                fal_client.subscribe,
-                "fal-ai/any-llm/vision",
-                arguments={"prompt": ocr_prompt, "image_url": img_url}
-            )
-            raw_out = res.get("output", "")
-            m = re.search(r"\{[\s\S]*\}", raw_out)
-            if m:
-                parsed = json.loads(m.group(0))
-                det_num = str(parsed.get("hymn_number", "")).strip()
-                det_title = str(parsed.get("title", "")).strip()
-                det_meter = str(parsed.get("meter", "4/4")).strip()
-                det_key = str(parsed.get("key", "Sol Mayor (G Major)")).strip()
-                det_tempo = str(parsed.get("tempo", "Andante (80 BPM)")).strip()
-
-                raw_chords = parsed.get("chords", "G - C - D - G")
-                if isinstance(raw_chords, list):
-                    det_chords = " - ".join(str(c).strip() for c in raw_chords)
-                else:
-                    det_chords = str(raw_chords).strip()
-
-                clean_lyrics = parse_ocr_lyrics(parsed.get("lyrics", ""))
-
-                # Comprobar si el himno detectado coincide con nuestra base de conocimiento (ej: 15, 297)
-                matched_kb = None
-                if det_num and det_num in HYMNAL_KNOWLEDGE_BASE:
-                    matched_kb = HYMNAL_KNOWLEDGE_BASE[det_num]
-                else:
-                    for hid, hdata in HYMNAL_KNOWLEDGE_BASE.items():
-                        title_words = [w.lower() for w in hdata["title"].split() if len(w) > 4]
-                        if any(w in det_title.lower() for w in title_words):
-                            matched_kb = hdata
-                            break
-
-                if matched_kb:
-                    return {
-                        "id": str(uuid.uuid4())[:8],
-                        "filename": filename,
-                        "title": matched_kb["title"],
-                        "key": matched_kb["key"],
-                        "meter": matched_kb["meter"],
-                        "tempo": matched_kb["tempo"],
-                        "chords": matched_kb["chords"],
-                        "lyrics": clean_lyrics if len(clean_lyrics) > 50 else matched_kb["lyrics"],
-                        "suggested_style": matched_kb["style_tags"],
-                        "audio_skeleton": matched_kb.get("audio_skeleton", ""),
-                        "skeleton_file": matched_kb.get("skeleton_file", "")
-                    }
-                else:
-                    # Himno nuevo o no catalogado en la base interna
-                    if det_meter in ("12/8", "6/8"):
-                        style_tag = f"sacred traditional Christian worship hymn, strictly in {det_meter} compound meter, slow reverent tempo ({det_tempo}), key of {det_key}, grand church pipe organ and warm symphonic strings, sacred choir in unison, unhurried devocional pacing, no modern pop drums"
-                    elif det_meter == "3/4":
-                        style_tag = f"sacred traditional Christian hymn, strictly in 3/4 triple meter, reverent tempo ({det_tempo}), key of {det_key}, pipe organ and warm symphonic strings, worship choir in unison, unhurried pacing"
-                    else:
-                        style_tag = f"sacred traditional Christian worship hymn, strictly in {det_meter} time, reverent tempo ({det_tempo}), key of {det_key}, grand symphonic orchestra strings and pipe organ, worship choir in unison"
-
-                    return {
-                        "id": str(uuid.uuid4())[:8],
-                        "filename": filename,
-                        "title": det_title if det_title else clean_name,
-                        "key": det_key,
-                        "meter": det_meter,
-                        "tempo": det_tempo,
-                        "chords": det_chords or "G - C - D - G",
-                        "lyrics": clean_lyrics if clean_lyrics else f"[Verse 1]\nHimno: {det_title}\n...",
-                        "suggested_style": style_tag,
-                        "audio_skeleton": "",
-                        "skeleton_file": ""
-                    }
-        except Exception as ocr_err:
-            print(f"[Vision OCR] Error analizando {filename} con Fal: {ocr_err}")
-
-    # 4. Fallback inteligente si no hay conexión o no se detectó por visión:
-    if ("15" in clean_name or "15" in fname_lower or
-        "firmes" in fname_lower or "adelante" in fname_lower or
-        "a57d25f8" in fname_lower or "6390bb3b" in fname_lower):
-        h = HYMNAL_KNOWLEDGE_BASE["15"]
-        return {
-            "id": str(uuid.uuid4())[:8],
-            "filename": filename,
-            "title": h["title"],
-            "key": h["key"],
-            "meter": h["meter"],
-            "tempo": h["tempo"],
-            "chords": h["chords"],
-            "lyrics": h["lyrics"],
-            "suggested_style": h["style_tags"],
-            "audio_skeleton": h.get("audio_skeleton", ""),
-            "skeleton_file": h.get("skeleton_file", "")
-        }
-
-    if ("297" in clean_name or "297" in fname_lower or
-        "c7db9a4c" in fname_lower or "170530fc" in fname_lower or
-        "quiero verle" in fname_lower or "want to see him" in fname_lower):
-        h = HYMNAL_KNOWLEDGE_BASE["297"]
-        return {
-            "id": str(uuid.uuid4())[:8],
-            "filename": filename,
-            "title": h["title"],
-            "key": h["key"],
-            "meter": h["meter"],
-            "tempo": h["tempo"],
-            "chords": h["chords"],
-            "lyrics": h["lyrics"],
-            "suggested_style": h["style_tags"],
-            "audio_skeleton": h.get("audio_skeleton", ""),
-            "skeleton_file": h.get("skeleton_file", "")
-        }
-
-    return {
-        "id": str(uuid.uuid4())[:8],
-        "filename": filename,
-        "title": clean_name if clean_name else "Himno Sagrado",
-        "key": "Sol Mayor (G Major)",
-        "meter": "4/4",
-        "tempo": "Andante (84 BPM)",
-        "chords": "G - C - G - D7 - Em - C - D - G",
-        "lyrics": f"[Verse 1]\nHimno extraído de partitura: {clean_name}\nCon reverencia y devoción cantamos,\nAlzando al cielo gratitud y honor.\n\n[Chorus]\n¡Gloria y honor al Salvador!\nCon alabanza y gran clamor.",
-        "suggested_style": "sacred traditional Christian worship hymn, 4/4 time, grand symphony orchestra strings and pipe organ, uplifting choir in unison"
-    }
-
-@app.post("/api/scan_sheet_music")
-async def api_scan_sheet_music(files: list[UploadFile] = File(...)):
-    async def process_file(f: UploadFile):
-        try:
-            content = await f.read()
-            return await extract_score_metadata(f.filename, content)
-        except Exception as e:
-            return {
-                "id": str(uuid.uuid4())[:8],
-                "filename": f.filename,
-                "title": os.path.splitext(f.filename)[0],
-                "key": "Re Mayor (D Major)",
-                "meter": "4/4",
-                "tempo": "80 BPM",
-                "chords": "D - G - A - D",
-                "lyrics": "[Verse 1]\nEscribe o verifica la letra aquí...",
-                "suggested_style": "sacred Christian hymn",
-                "error": str(e)
-            }
-
-    results = await asyncio.gather(*[process_file(f) for f in files])
-    return {"results": list(results), "count": len(results)}
-
-
-async def run_batch_worker(batch_id: str, hymns: list[dict], owner_email: str = ""):
-    BATCH_TASKS[batch_id]["status"] = "PROCESSING"
-    total = len(hymns)
-
-    for idx, h in enumerate(hymns):
-        BATCH_TASKS[batch_id]["current_index"] = idx + 1
-        BATCH_TASKS[batch_id]["current_title"] = h.get("title", f"Himno #{idx+1}")
-        BATCH_TASKS[batch_id]["progress_pct"] = round((idx / total) * 100)
-
-        task_id = str(uuid.uuid4())[:12]
-        TASKS[task_id] = {
-            "id": task_id,
-            "owner_email": owner_email,
-            "status": "PROCESSING",
-            "logs": f"Iniciando generación de lote para: {h.get('title')}\n",
-            "tracks": []
-        }
-
-        style = h.get("style", "sacred Christian hymn, church choir, classical strings")
-        lyrics = h.get("lyrics", "[Verse 1]\nGloria a Dios en las alturas")
-        title = h.get("title", f"Himno {idx+1}")
-        model = validate_udio_model(h.get("model", DEFAULT_UDIO_MODEL))
-        vocal_gender = h.get("vocal_gender", "male")
-        exclude_styles = h.get("exclude_styles", "cumbia, trap, electronic, metal, distortion")
-
-        audio_content = None
-        audio_filename = None
-        ignore_audio = True
-        audio_influence = 0
-        sk_path = h.get("skeleton_file")
-        resolved_sk = None
-        if sk_path:
-            cand = sk_path.lstrip("/\\")
-            if os.path.exists(cand):
-                resolved_sk = cand
-            else:
-                base_cand = os.path.join(os.path.dirname(os.path.abspath(__file__)), cand)
-                if os.path.exists(base_cand):
-                    resolved_sk = base_cand
-
-        if resolved_sk:
-            with open(resolved_sk, "rb") as f_sk:
-                audio_content = f_sk.read()
-            audio_filename = os.path.basename(resolved_sk)
-            ignore_audio = False
-            audio_influence = 65
-
-        try:
-            await run_transform_task(
-                task_id=task_id,
-                style=style,
-                lyrics=lyrics,
-                title=title,
-                audio_content=audio_content,
-                audio_filename=audio_filename,
-                ignore_audio=ignore_audio,
-                include_lyrics=True,
-                bypass_copyright=True,
-                exclude_styles=exclude_styles,
-                vocal_gender=vocal_gender,
-                weirdness=25,
-                style_influence=50,
-                audio_influence=audio_influence,
-                model=model,
-                pronunciation="",
-                obfuscate=False
-            )
-
-            t_obj = TASKS.get(task_id, {})
-            tracks = t_obj.get("tracks", [])
-            if tracks:
-                track_id = tracks[0].get("id")
-                BATCH_TASKS[batch_id]["completed_tracks"].append({
-                    "id": track_id,
-                    "title": title,
-                    "audio_url": tracks[0].get("audio_url"),
-                    "duration": tracks[0].get("duration", 0)
-                })
-        except Exception as e:
-            BATCH_TASKS[batch_id]["errors"].append({"hymn": title, "error": str(e)})
-
-        await asyncio.sleep(2)
-
-    BATCH_TASKS[batch_id]["status"] = "COMPLETED"
-    BATCH_TASKS[batch_id]["progress_pct"] = 100
-    BATCH_TASKS[batch_id]["current_title"] = "¡Himnario completado con éxito!"
-
-@app.post("/api/batch_generate")
-async def api_batch_generate(payload: dict, background_tasks: BackgroundTasks, current_user: str = Depends(get_current_user)):
-    hymns = payload.get("hymns", [])
-    if not hymns:
-        raise HTTPException(status_code=400, detail="No se enviaron himnos para procesar.")
-
-    batch_id = f"batch_{uuid.uuid4().hex[:10]}"
-    BATCH_TASKS[batch_id] = {
-        "id": batch_id,
-        "owner_email": current_user.strip().lower(),
-        "total": len(hymns),
-        "current_index": 0,
-        "current_title": "Iniciando cola de himnos...",
-        "status": "QUEUED",
-        "completed_tracks": [],
-        "errors": [],
-        "progress_pct": 0
-    }
-
-    background_tasks.add_task(run_batch_worker, batch_id, hymns, current_user.strip().lower())
-    return {"batch_id": batch_id, "status": "QUEUED", "total": len(hymns)}
-
-@app.get("/api/batch_status/{batch_id}")
-async def api_batch_status(batch_id: str, current_user: str = Depends(get_current_user)):
-    task = BATCH_TASKS.get(batch_id)
-    if not task:
-        raise HTTPException(status_code=404, detail="Tarea de lote no encontrada.")
-    owner = (task.get("owner_email") or "").strip().lower()
-    norm_user = current_user.strip().lower()
-    if norm_user != ADMIN_EMAIL.strip().lower() and (not owner or owner != norm_user):
-        raise HTTPException(status_code=403, detail="Acceso denegado: esta tarea de lote pertenece a otro usuario.")
-    return task
-
-@app.post("/api/merge_continuous_album")
-async def api_merge_continuous_album(payload: dict, current_user: str = Depends(get_current_user)):
-    if not user_has_drive_permission(current_user, "read"):
-        raise HTTPException(
-            status_code=403,
-            detail="Acceso denegado: se requiere autorizacion para acceder y compilar pistas de la biblioteca central."
-        )
-    track_ids = payload.get("track_ids", [])
-    album_title = payload.get("album_title", "Himnario Devocional - 1 Hora de Adoración").strip()
-    crossfade_sec = float(payload.get("crossfade_sec", 4.0))
-    crossfade_ms = int(crossfade_sec * 1000)
-
-    if not track_ids or len(track_ids) < 1:
-        raise HTTPException(status_code=400, detail="Selecciona al menos 2 pistas para unir en álbum continuo.")
-
-    valid_files = []
-    for tid in track_ids:
-        p = os.path.join(TRACKS_DIR, f"{tid}.mp3")
-        if os.path.exists(p) and os.path.getsize(p) > 1000:
-            valid_files.append(p)
-
-    if len(valid_files) < 1:
-        raise HTTPException(status_code=404, detail="No se encontraron los archivos de audio en el servidor.")
-
-    album_id = f"album_{uuid.uuid4().hex[:10]}"
-    out_file = os.path.join(TRACKS_DIR, f"{album_id}.mp3")
-
-    try:
-        combined = AudioSegment.from_file(valid_files[0])
-        for next_file in valid_files[1:]:
-            seg = AudioSegment.from_file(next_file)
-            cf = min(crossfade_ms, len(combined) - 500, len(seg) - 500)
-            if cf > 500:
-                combined = combined.append(seg, crossfade=cf)
-            else:
-                combined = combined + seg
-
-        combined.export(out_file, format="mp3", bitrate="192k")
-        total_duration = round(len(combined) / 1000)
-
-        album_track_info = {
-            "id": album_id,
-            "title": f"📀 {album_title}",
-            "audio_url": f"/api/audio_file/{album_id}",
-            "raw_audio_url": f"/api/audio_file/{album_id}",
-            "image_url": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%237C3AED'/%3E%3Ccircle cx='32' cy='32' r='20' stroke='%23fff' stroke-width='4' fill='none' opacity='0.9'/%3E%3Ccircle cx='32' cy='32' r='8' fill='%23FBBF24'/%3E%3C/svg%3E",
-            "duration": total_duration,
-            "status": "SUCCESS",
-            "style": "Continuous Worship Album, Seamless Crossfades, Non-Stop Stream",
-            "lyrics": f"Álbum continuo con {len(valid_files)} himnos encadenados con crossfade.",
-            "is_album": True
-        }
-        add_track_to_library(album_track_info)
-        return {
-            "success": True,
-            "album_id": album_id,
-            "audio_url": f"/api/audio_file/{album_id}",
-            "duration": total_duration,
-            "title": album_title,
-            "tracks_count": len(valid_files)
-        }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error creando álbum continuo: {str(e)}")
-
 
 # ==============================================================================
 # MOTOR DE AMPLIFICADORES VIRTUALES Y GABINETES (IR) — RACK DE ESTUDIO

@@ -2032,88 +2032,6 @@ body.mode-pro .pro-only-grid {
   transform: scale(0.96);
 }
 
-/* Piano Roll Preview Card */
-.piano-roll-card {
-  background: #121324;
-  border: 1px solid rgba(99, 102, 241, 0.25);
-  border-radius: 12px;
-  padding: 14px;
-  margin-top: 14px;
-}
-.piano-roll-viewport {
-  width: 100%;
-  height: 180px;
-  background: #090A14;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 8px;
-  position: relative;
-  overflow: hidden;
-  margin-top: 10px;
-}
-.piano-roll-viewport canvas {
-  width: 100%;
-  height: 100%;
-  display: block;
-}
-
-/* Hymn Explorer Section */
-.hymn-explorer-section {
-  margin-top: 16px;
-  padding: 14px;
-  background: rgba(99, 102, 241, 0.05);
-  border: 1px solid rgba(99, 102, 241, 0.2);
-  border-radius: 12px;
-}
-.hymn-cards-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 10px;
-  margin-top: 10px;
-}
-.hymn-card {
-  background: #18192E;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 10px;
-  padding: 10px 12px;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-}
-.hymn-card:hover {
-  border-color: #6366F1;
-  background: #1F203D;
-  transform: translateY(-2px);
-}
-.hymn-card-title {
-  font-size: 12.5px;
-  font-weight: 800;
-  color: #F8FAFC;
-}
-.hymn-card-meta {
-  font-size: 10.5px;
-  color: #94A3B8;
-  margin: 4px 0 8px 0;
-}
-.hymn-card-btn {
-  font-size: 11px;
-  font-weight: 700;
-  color: #A5B4FC;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-/* 1-Hour Continuous Album Card */
-.album-stitcher-card {
-  background: #16172B;
-  border: 1px solid rgba(99, 102, 241, 0.3);
-  border-radius: 12px;
-  padding: 14px 16px;
-  margin-top: 14px;
-}
-
 /* Dual Broadcast VU Meter */
 .broadcast-vu-container {
   background: #0A0B14;
@@ -3705,6 +3623,93 @@ html, body {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.2);
 }
+.ps-composer-head {
+  margin-bottom: 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+}
+.ps-composer-head h2 {
+  font-size: 16px;
+  font-weight: 800;
+  color: #F8FAFC;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+}
+.ps-composer-head p {
+  font-size: 12px;
+  color: var(--muted);
+  margin: 4px 0 0 0;
+}
+.ps-loading-bar {
+  display: none;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 10px 13px;
+  border-radius: 10px;
+  background: rgba(99, 102, 241, 0.14);
+  border: 1px solid rgba(129, 140, 248, 0.36);
+  color: #C7D2FE;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.ps-error-banner {
+  display: none;
+  align-items: flex-start;
+  gap: 9px;
+  margin-top: 10px;
+  padding: 10px 13px;
+  border-radius: 10px;
+  background: rgba(239, 68, 68, 0.13);
+  border: 1px solid rgba(248, 113, 113, 0.4);
+  color: #FECACA;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.ps-title-card {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ps-title-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.ps-title-row input[type="text"] {
+  flex: 1 1 220px;
+  min-width: 0;
+  font-weight: 700;
+  color: #F8FAFC;
+}
+.ps-keep-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--muted);
+  cursor: pointer;
+  user-select: none;
+}
+.ps-lyrics-output-tall {
+  min-height: 360px !important;
+  line-height: 1.62 !important;
+  font-size: 13.5px !important;
+  white-space: pre-wrap;
+}
+@media (max-width: 640px) {
+  .ps-lyrics-output-tall {
+    min-height: 280px !important;
+  }
+}
 .ps-tab-btn {
   min-height: 44px;
   border-radius: 9px;
@@ -3897,7 +3902,6 @@ html, body {
     <ul class="nav" style="margin-top:10px">
       <li><a href="#" class="active" id="nav-crear"><i class="ph ph-plus-circle"></i><span>Crear canción</span></a></li>
       <li><a href="#" id="nav-prompt"><i class="ph ph-magic-wand"></i><span>Prompt</span></a></li>
-      <li><a href="#" id="nav-partituras"><i class="ph ph-waveform"></i><span>Melodías MIDI & Himnos</span></a></li>
       <li><a href="#" id="nav-vozenoff"><i class="ph ph-microphone-stage"></i><span>Voz en Off / Predicación</span></a></li>
       <li><a href="#" id="nav-libreria"><i class="ph ph-books"></i><span>Librería</span></a></li>
       <li id="nav-users-li" style="display:none"><a href="#" id="nav-usuarios" style="color:#FBBF24"><i class="ph ph-crown" style="color:#FBBF24"></i><span style="color:#FBBF24">👑 Control de Usuarios</span></a></li>
@@ -4894,7 +4898,10 @@ html, body {
         <div class="field">
           <label class="label" for="lyricsInput">
             <span>Letra</span>
-            <span class="check"><input type="checkbox" id="instrumental"> Instrumental</span>
+            <span style="display:inline-flex;align-items:center;gap:10px">
+              <span id="createLyricsCharCount" style="font-size:10.5px;color:var(--muted);font-family:ui-monospace,SFMono-Regular,Menlo,monospace">0 / 5.000</span>
+              <span class="check"><input type="checkbox" id="instrumental"> Instrumental</span>
+            </span>
           </label>
           <textarea id="lyricsInput" maxlength="5000" placeholder="[Verse]&#10;Escribe aquí tu letra..."></textarea>
         </div>
@@ -4980,13 +4987,6 @@ html, body {
                 <div style="font-size:11px;color:var(--muted);margin-left:22px;margin-top:2px">
                   Acredita ante el sistema que se trata de una interpretación propia (ej. himno tradicional o composición autorizada) sin másters comerciales de terceros.
                 </div>
-              </div>
-              <div id="loadedSkeletonBadge" style="display:none;margin-top:6px;background:rgba(52,211,153,0.12);border:1px solid rgba(52,211,153,0.3);border-radius:6px;padding:6px 10px;font-size:11.5px;color:#A7F3D0;align-items:center;justify-content:space-between">
-                <span style="display:inline-flex;align-items:center;gap:6px">
-                  <i class="ph ph-music-notes" style="color:#34D399"></i>
-                  <span id="loadedSkeletonText">Guía melódica de partitura vinculada</span>
-                </span>
-                <button type="button" class="btn-sec" onclick="clearLoadedSkeleton()" style="padding:2px 6px;font-size:10px;border-radius:4px">Quitar</button>
               </div>
             </div>
             <div class="field">
@@ -5081,7 +5081,7 @@ html, body {
       </form>
       </div>
 
-      <!-- VISTA: PROMPT STUDIO (GENERADOR DE PROMPT LYRICS Y PROMPT STYLE — 0 CRÉDITOS) -->
+      <!-- VISTA: PROMPT STUDIO (COMPOSITOR DE LETRAS CON IA GENERATIVA + PROMPT STYLE — 0 CRÉDITOS UDIO) -->
       <div id="view-prompt" class="view-panel" style="display:none">
         <div class="page-head">
           <div>
@@ -5090,26 +5090,31 @@ html, body {
               <span class="badge" style="background:rgba(99,102,241,0.16);color:#C7D2FE;border-color:rgba(129,140,248,0.4)">Prompt Lyrics &amp; Prompt Style</span>
             </div>
             <p style="font-size:12px;color:var(--muted);margin-top:4px">
-              Genera prompts musicales profesionales listos para copiar o enviar a <strong>Crear</strong>. No inicia generaciones ni consume créditos UdioAPI.
+              Componé letras originales completas con IA generativa o creá Prompt Style profesionales listos para enviar a <strong>Crear</strong>. No inicia generaciones musicales ni consume créditos UdioAPI.
             </p>
           </div>
           <span class="badge" id="psEngineBadge" style="background:rgba(16,185,129,0.12);color:#6EE7B7;border-color:rgba(52,211,153,0.3)">
-            <i class="ph ph-cpu"></i> Motor Semántico Local • 0 créditos
+            <i class="ph ph-sparkle"></i> IA Generativa + Motor Musical • 0 créditos UdioAPI
           </span>
         </div>
 
         <div class="form-card" style="padding:18px">
           <div class="ps-tabs" role="tablist" aria-label="Herramientas de Prompt">
             <button type="button" class="ps-tab-btn active" id="psTabLyrics" role="tab" aria-selected="true" aria-controls="psPanelLyrics" onclick="window.RodrixPromptStudio && window.RodrixPromptStudio.setTab('lyrics')">
-              <i class="ph ph-text-align-left"></i> Prompt Lyrics
+              <i class="ph ph-music-notes-plus"></i> Prompt Lyrics
             </button>
             <button type="button" class="ps-tab-btn" id="psTabStyle" role="tab" aria-selected="false" aria-controls="psPanelStyle" onclick="window.RodrixPromptStudio && window.RodrixPromptStudio.setTab('style')">
               <i class="ph ph-sliders"></i> Prompt Style
             </button>
           </div>
 
-          <!-- HERRAMIENTA 1: PROMPT LYRICS -->
+          <!-- HERRAMIENTA 1: COMPOSITOR INTELIGENTE DE LETRAS (IA GENERATIVA) -->
           <section id="psPanelLyrics" role="tabpanel" aria-labelledby="psTabLyrics">
+            <div class="ps-composer-head">
+              <h2><i class="ph ph-feather" style="color:#A78BFA"></i> Compositor inteligente de letras</h2>
+              <p>Describí la canción que imaginás y generá una letra original completa</p>
+            </div>
+
             <div class="field">
               <div class="label">
                 <span>Presets rápidos (editables)</span>
@@ -5120,10 +5125,10 @@ html, body {
 
             <div class="field">
               <label class="label" for="psLyricsDesc">
-                <span>Describe la letra que deseas crear</span>
+                <span>Describí la canción que querés componer</span>
                 <span style="font-size:10.5px;color:#A78BFA">Basta con esta descripción libre</span>
               </label>
-              <textarea id="psLyricsDesc" style="min-height:94px" placeholder="Ej: Una canción que contenga Dios, alabanza y adoración, que hable de alabar a Dios y transmita esperanza... (o cualquier temática: amor, superación, historia personal, celebración)"></textarea>
+              <textarea id="psLyricsDesc" style="min-height:94px" placeholder="Ej: Generá una canción que hable del amor de Dios, su fidelidad y su misericordia, con un estribillo emotivo y fácil de cantar (o cualquier temática: amor, desamor, amistad, infancia, superación, humor...)"></textarea>
             </div>
 
             <details class="adv" id="psLyricsAdv" style="margin-bottom:12px">
@@ -5132,11 +5137,11 @@ html, body {
                 <div class="ps-grid3">
                   <div class="field">
                     <label class="label" for="psLyricsTheme">Tema principal</label>
-                    <input type="text" id="psLyricsTheme" placeholder="Ej: Alabanza, Amor, Superación...">
+                    <input type="text" id="psLyricsTheme" placeholder="Ej: Alabanza, Amor, Amistad, Superación...">
                   </div>
                   <div class="field">
                     <label class="label" for="psLyricsWords">Palabras obligatorias</label>
-                    <input type="text" id="psLyricsWords" placeholder="Ej: Dios, alabanza, adoración">
+                    <input type="text" id="psLyricsWords" placeholder="Ej: Dios, fidelidad, misericordia">
                   </div>
                   <div class="field">
                     <label class="label" for="psLyricsLang">Idioma de la canción</label>
@@ -5151,11 +5156,11 @@ html, body {
                 <div class="ps-grid3">
                   <div class="field">
                     <label class="label" for="psLyricsEmotions">Emociones</label>
-                    <input type="text" id="psLyricsEmotions" placeholder="Ej: esperanza, gratitud, paz">
+                    <input type="text" id="psLyricsEmotions" placeholder="Ej: esperanza, gratitud, nostalgia">
                   </div>
                   <div class="field">
                     <label class="label" for="psLyricsMessage">Mensaje principal</label>
-                    <input type="text" id="psLyricsMessage" placeholder="Ej: Agradecer la fidelidad y transmitir aliento">
+                    <input type="text" id="psLyricsMessage" placeholder="Ej: Celebrar el amor fiel y transmitir paz">
                   </div>
                   <div class="field">
                     <label class="label" for="psLyricsPerspective">Perspectiva narrativa</label>
@@ -5192,44 +5197,87 @@ html, body {
                   <div class="field">
                     <label class="label" for="psLyricsStructure">Estructura musical</label>
                     <select id="psLyricsStructure">
-                      <option value="" selected>Automática según temática</option>
-                      <option value="worship">Adoración (Intro, Verso, Pre, Estribillo, Puente, Final)</option>
+                      <option value="" selected>Automática (Versos, Pre, Estribillo, Puente, Final)</option>
+                      <option value="worship">Adoración (Verso, Pre, Estribillo, Puente, Final)</option>
                       <option value="standard">Estándar moderna</option>
                       <option value="ballad">Balada íntima</option>
                       <option value="anthem">Himno / Estribillo épico</option>
-                      <option value="storytelling">Narrativa (Historia)</option>
+                      <option value="storytelling">Narrativa (3 estrofas)</option>
                     </select>
                   </div>
                 </div>
-                <div class="field">
-                  <label class="label" for="psLyricsExtra">Instrucciones adicionales</label>
-                  <input type="text" id="psLyricsExtra" placeholder="Ej: Evitar palabras rebuscadas, cerrar con un puente suave...">
+                <div class="ps-grid3">
+                  <div class="field">
+                    <label class="label" for="psLyricsGenre">Género musical (ritmo/métrica)</label>
+                    <input type="text" id="psLyricsGenre" placeholder="Ej: Balada pop, Rock clásico, Worship, Folk">
+                  </div>
+                  <div class="field">
+                    <label class="label" for="psLyricsDuration">Duración aproximada</label>
+                    <select id="psLyricsDuration">
+                      <option value="" selected>Estándar (~3 minutos)</option>
+                      <option value="corta (~2 minutos)">Corta (~2 minutos)</option>
+                      <option value="media (~3 minutos)">Media (~3 minutos)</option>
+                      <option value="extensa (~4 minutos)">Extensa (~4 minutos)</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label class="label" for="psLyricsExtra">Instrucciones adicionales</label>
+                    <input type="text" id="psLyricsExtra" placeholder="Ej: Estribillo muy fácil de cantar, tono cercano...">
+                  </div>
                 </div>
               </div>
             </details>
 
             <div class="ps-btn-row">
               <button type="button" class="btn-main" id="psLyricsGenBtn" onclick="window.RodrixPromptStudio && window.RodrixPromptStudio.generateLyrics(false)">
-                <i class="ph ph-sparkle"></i> Generar Prompt
+                <i class="ph ph-sparkle"></i> <span>GENERAR LETRA</span>
               </button>
               <button type="button" class="btn-sec" id="psLyricsRegenBtn" onclick="window.RodrixPromptStudio && window.RodrixPromptStudio.generateLyrics(true)">
-                <i class="ph ph-arrows-clockwise"></i> Regenerar
+                <i class="ph ph-arrows-clockwise"></i> <span>Regenerar letra</span>
               </button>
               <button type="button" class="btn-sec" id="psLyricsClearBtn" onclick="window.RodrixPromptStudio && window.RodrixPromptStudio.clearLyrics()">
                 <i class="ph ph-trash"></i> Limpiar
               </button>
             </div>
 
+            <div class="ps-loading-bar" id="psLyricsLoading" role="status" aria-live="polite">
+              <i class="ph ph-spinner spinning" style="font-size:18px;color:#818CF8"></i>
+              <span id="psLyricsLoadingText">Componiendo una letra original completa con IA generativa...</span>
+            </div>
+
+            <div class="ps-error-banner" id="psLyricsErrorBox" role="alert">
+              <i class="ph ph-warning-circle" style="font-size:18px;color:#F87171;flex-shrink:0;margin-top:1px"></i>
+              <span id="psLyricsErrorText"></span>
+            </div>
+
+            <!-- TÍTULO GENERADO INDEPENDIENTE Y EDITABLE -->
+            <div class="ps-title-card" id="psLyricsTitleBox">
+              <div class="ps-output-head" style="margin-bottom:0">
+                <label for="psLyricsTitleOutput" style="font-size:12px;font-weight:700;color:#CBD5E1;display:flex;align-items:center;gap:6px">
+                  <i class="ph ph-music-note" style="color:#A78BFA"></i> Título generado (editable)
+                </label>
+                <label class="ps-keep-title" title="Si está marcado, Regenerar letra mantendrá este título">
+                  <input type="checkbox" id="psLyricsKeepTitle"> Conservar título al regenerar
+                </label>
+              </div>
+              <div class="ps-title-row">
+                <input type="text" id="psLyricsTitleOutput" maxlength="100" placeholder="El título original de la canción aparecerá aquí...">
+                <button type="button" class="btn-sec" id="psLyricsCopyTitleBtn" onclick="window.RodrixPromptStudio && window.RodrixPromptStudio.copyTitle()" style="min-height:40px;padding:0 13px;font-size:12px;display:inline-flex;align-items:center;gap:6px">
+                  <i class="ph ph-copy"></i> <span>Copiar título</span>
+                </button>
+              </div>
+            </div>
+
             <div class="ps-output-card">
               <div class="ps-output-head">
                 <strong style="font-size:12.5px;color:#E2E8F0;display:flex;align-items:center;gap:6px">
-                  <i class="ph ph-note-pencil" style="color:#818CF8"></i> Resultado Prompt Lyrics (editable)
+                  <i class="ph ph-note-pencil" style="color:#818CF8"></i> Letra generada (editable)
                 </strong>
                 <span id="psLyricsCharCount" class="badge" style="font-size:10.5px">0 / 5.000</span>
               </div>
-              <textarea id="psLyricsOutput" class="ps-output-textarea" placeholder="Aquí aparecerá tu Prompt Lyrics profesional optimizado. Puedes editarlo libremente antes de copiarlo o enviarlo a Crear."></textarea>
+              <textarea id="psLyricsOutput" class="ps-output-textarea ps-lyrics-output-tall" placeholder="[Verse 1]&#10;Aquí aparecerá la letra original completa compuesta para tu canción, con versos, estribillo y puente listos para editar, copiar o enviar directamente a Crear."></textarea>
               <div class="ps-btn-row" style="justify-content:space-between">
-                <span class="ps-engine-note" id="psLyricsEngineNote"><i class="ph ph-info"></i> Motor Semántico Musical Local • Sin consumo de créditos UdioAPI</span>
+                <span class="ps-engine-note" id="psLyricsEngineNote"><i class="ph ph-sparkle"></i> Compositor con IA Generativa • Sin consumo de créditos UdioAPI</span>
                 <div class="ps-btn-row">
                   <button type="button" class="btn-sec" id="psLyricsCopyBtn" onclick="window.RodrixPromptStudio && window.RodrixPromptStudio.copyOutput('lyrics')">
                     <i class="ph ph-copy"></i> <span>Copiar al portapapeles</span>
@@ -5449,279 +5497,6 @@ html, body {
               </div>
             </div>
           </section>
-        </div>
-      </div>
-
-      <!-- VISTA: ESCÁNER DE PARTITURAS & HIMNARIOS (OMR + BATCH + ÁLBUM 1 HORA) -->
-      <div id="view-partituras" class="view-panel" style="display:none">
-        <div class="page-head">
-          <div>
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-              <h1>🎹 Melodías MIDI & Himnario</h1>
-              <span class="badge" style="background:rgba(139,92,246,0.2);color:#DDD6FE;border-color:rgba(139,92,246,0.4)">Melodías 100% Fieles • Archivos .MID</span>
-            </div>
-            <p style="font-size:12px;color:var(--muted);margin-top:4px">
-              Sube archivos MIDI (.mid o .midi) de tus himnos o canciones cristianas (puedes descargarlos de <a href="https://hymnary.org" target="_blank" style="color:#A78BFA;text-decoration:underline;font-weight:700">Hymnary.org</a> o pistas de teclado). El sistema sintetiza las notas exactas (altura, ritmo y compás) para que la IA cante e instrumente respetando la melodía original al 100%.
-            </p>
-          </div>
-          <span class="badge" id="sheetBatchBadge" style="display:none;background:rgba(16,185,129,0.15);color:#34D399;border-color:rgba(16,185,129,0.3)">
-            <i class="ph ph-check-circle"></i> <span id="sheetCountText">0 Partituras Listas</span>
-          </span>
-        </div>
-
-        <div class="form-card" style="padding:18px">
-          <!-- ZONA DE CARGA DE PARTITURAS -->
-          <div class="field">
-            <div class="label" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:4px">
-              <span>1. Sube hasta 10 Melodías MIDI (.mid o .midi):</span>
-              <span style="font-size:11px;color:#A78BFA">Melodías y Notas 100% Exactas</span>
-            </div>
-
-            <div id="sheetDropZone" style="border:2px dashed rgba(139,92,246,0.4);background:rgba(139,92,246,0.03);border-radius:12px;padding:24px;text-align:center;cursor:pointer;transition:all 0.2s">
-              <input type="file" id="sheetFilesInput" multiple accept=".mid,.midi" style="display:none">
-              <i class="ph ph-waveform" style="font-size:42px;color:#A78BFA;margin-bottom:8px"></i>
-              <div style="font-size:14px;font-weight:700;color:var(--text)">Haz clic para elegir o arrastra aquí tus archivos MIDI (.mid / .midi)</div>
-              <div style="font-size:11.5px;color:var(--muted);margin-top:4px">Pistas de piano, melodías de teclado o archivos .mid descargados de <strong>Hymnary.org</strong></div>
-              <div id="sheetFileListPreview" style="margin-top:12px;display:flex;flex-wrap:wrap;gap:6px;justify-content:center"></div>
-            </div>
-
-            <!-- DECLARACIÓN DE OBRA PROPIA / DOMINIO PÚBLICO -->
-            <div style="margin-top:10px;background:rgba(139,92,246,0.08);border:1px solid rgba(139,92,246,0.25);border-radius:8px;padding:8px 12px">
-              <label class="check" style="font-size:12px;color:#DDD6FE;display:flex;align-items:center;gap:6px;cursor:pointer">
-                <input type="checkbox" id="chkMidiPublicDomain" checked>
-                <span>📜 Declarar que los archivos MIDI son interpretaciones de obras tradicionales en dominio público o autorizadas</span>
-              </label>
-            </div>
-
-            <!-- ENLACE DIRECTO Y ACCESO A HYMNARY.ORG -->
-            <div style="margin-top:12px;background:rgba(59,130,246,0.08);border:1px solid rgba(59,130,246,0.25);border-radius:10px;padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
-              <div style="display:flex;align-items:center;gap:10px">
-                <i class="ph ph-globe" style="color:#60A5FA;font-size:24px"></i>
-                <div style="font-size:12px;color:#BFDBFE;line-height:1.4">
-                  <strong>¿Buscas el MIDI de algún himno?</strong> En <a href="https://hymnary.org" target="_blank" style="color:#93C5FD;text-decoration:underline;font-weight:700">Hymnary.org</a> están catalogados los MIDIs de todos los himnos cristianos clásicos listos para descargar gratis.
-                </div>
-              </div>
-              <a href="https://hymnary.org" target="_blank" class="btn-sec" style="font-size:11.5px;padding:6px 14px;border-radius:8px;display:inline-flex;align-items:center;gap:6px;background:rgba(59,130,246,0.2);color:#93C5FD;border:1px solid rgba(59,130,246,0.4);text-decoration:none">
-                <i class="ph ph-arrow-square-out"></i> Abrir Hymnary.org
-              </a>
-            </div>
-          </div>
-
-          <!-- PREVISUALIZADOR INTERACTIVO PIANO ROLL MIDI -->
-          <div class="piano-roll-card pro-only" id="pianoRollCard">
-            <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
-              <div style="display:flex;align-items:center;gap:8px">
-                <i class="ph ph-piano-keys" style="color:#6366F1;font-size:20px"></i>
-                <div>
-                  <span style="font-weight:800;font-size:13px;color:#F8FAFC">Previsualizador de Partituras & Piano Roll MIDI</span>
-                  <div style="font-size:10.5px;color:#94A3B8">Visualiza notas, alturas y compás de tus melodías MIDI</div>
-                </div>
-              </div>
-              <span class="badge" id="pianoRollStatusBadge" style="background:rgba(99,102,241,0.15);color:#A5B4FC;border:1px solid rgba(99,102,241,0.3);font-size:10px">
-                <i class="ph ph-music-notes"></i> Modo Visualización Activo
-              </span>
-            </div>
-            <div class="piano-roll-viewport" id="pianoRollViewport">
-              <canvas id="midiPianoRollCanvas" width="900" height="180"></canvas>
-            </div>
-          </div>
-
-          <!-- EXPLORADOR DE HIMNOS EN DOMINIO PÚBLICO -->
-          <div class="hymn-explorer-section" id="hymnExplorerSection">
-            <div style="font-weight:800;font-size:13px;color:#F8FAFC;display:flex;align-items:center;gap:6px">
-              <i class="ph ph-book-open" style="color:#60A5FA"></i>
-              <span>Explorador de Himnos Clásicos en Dominio Público (1 Clic para Sintetizar)</span>
-            </div>
-            <div style="font-size:11px;color:#94A3B8;margin-top:2px">
-              Obras con derechos de autor vencidos verificadas internacionalmente.
-            </div>
-            <div class="hymn-cards-grid">
-              <div class="hymn-card" onclick="loadCuratedHymn('sublime_gracia')">
-                <div class="hymn-card-title">Sublime Gracia (Amazing Grace)</div>
-                <div class="hymn-card-meta">John Newton (1779) • 3/4 • Tonalidad G Mayor</div>
-                <div class="hymn-card-btn"><i class="ph ph-lightning"></i> Cargar Melodía MIDI</div>
-              </div>
-              <div class="hymn-card" onclick="loadCuratedHymn('cuan_grande_es_el')">
-                <div class="hymn-card-title">Cuán Grande Es Él</div>
-                <div class="hymn-card-meta">Carl Boberg (1885) • 4/4 • Tonalidad Bb Mayor</div>
-                <div class="hymn-card-btn"><i class="ph ph-lightning"></i> Cargar Melodía MIDI</div>
-              </div>
-              <div class="hymn-card" onclick="loadCuratedHymn('castillo_fuerte')">
-                <div class="hymn-card-title">Castillo Fuerte Es Nuestro Dios</div>
-                <div class="hymn-card-meta">Martín Lutero (1529) • 4/4 • Tonalidad D Mayor</div>
-                <div class="hymn-card-btn"><i class="ph ph-lightning"></i> Cargar Melodía MIDI</div>
-              </div>
-              <div class="hymn-card" onclick="loadCuratedHymn('santo_santo_santo')">
-                <div class="hymn-card-title">Santo, Santo, Santo</div>
-                <div class="hymn-card-meta">Reginald Heber (1826) • 4/4 • Tonalidad E Mayor</div>
-                <div class="hymn-card-btn"><i class="ph ph-lightning"></i> Cargar Melodía MIDI</div>
-              </div>
-            </div>
-          </div>
-
-          <!-- COMPILADOR DE ÁLBUM CONTINUO DE 1 HORA -->
-          <div class="album-stitcher-card" id="albumStitcherSection">
-            <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px">
-              <div style="display:flex;align-items:center;gap:12px">
-                <div style="width:38px;height:38px;border-radius:10px;background:rgba(99,102,241,0.2);display:grid;place-items:center;color:#818CF8;font-size:22px">
-                  <i class="ph ph-disc"></i>
-                </div>
-                <div>
-                  <div style="font-weight:800;font-size:13px;color:#F8FAFC">Compilador de Álbum Continuo de 1 Hora (Sin Cortes)</div>
-                  <div style="font-size:11px;color:#94A3B8">Concatena, nivela volumen y masteriza múltiples himnos para vigilias, cultos o streaming.</div>
-                </div>
-              </div>
-              <button type="button" class="btn-sec" onclick="openAlbumStitcherModal()" style="border-color:#6366F1;color:#A5B4FC;font-size:12px;padding:7px 16px;border-radius:8px;display:inline-flex;align-items:center;gap:6px">
-                <i class="ph ph-stack"></i> Abrir Compilador
-              </button>
-            </div>
-          </div>
-
-          <!-- BOTÓN ANALIZAR -->
-          <div style="display:flex;gap:10px;align-items:center;margin-top:12px;flex-wrap:wrap">
-            <button type="button" class="btn-primary" id="btnAnalyzeSheets" style="background:linear-gradient(135deg,#7C3AED,#6D28D9);border:none;padding:10px 20px;font-weight:700;display:inline-flex;align-items:center;gap:8px" disabled>
-              <i class="ph ph-lightning"></i> <span>⚡ Procesar y Sintetizar Melodías MIDI</span>
-            </button>
-            <span id="sheetScanLoading" style="display:none;font-size:12px;color:#C4B5FD">
-              <i class="ph ph-spinner spinning"></i> Sintetizando notas, ritmo y tempo exacto del archivo MIDI...
-            </span>
-          </div>
-
-          <!-- LISTA DE HIMNOS DETECTADOS (TARJETAS) -->
-          <div id="scannedHymnsContainer" style="display:none;margin-top:20px;border-top:1px solid var(--border);padding-top:16px">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px">
-              <div style="font-weight:700;font-size:14px;color:#E0E7FF;display:flex;align-items:center;gap:6px">
-                <i class="ph ph-list-numbers" style="color:#A78BFA;font-size:18px"></i>
-                <span>Himnos Listos para Generar (<span id="scannedCountBadge">0</span>)</span>
-              </div>
-              <div style="font-size:11px;color:var(--muted)">Puedes revisar y retocar la letra o el compás de cada uno antes de generar</div>
-            </div>
-
-            <!-- Grilla de Tarjetas -->
-            <div id="scannedHymnsList" style="display:flex;flex-direction:column;gap:12px"></div>
-
-            <!-- CONFIGURACIÓN GLOBAL DE BANDA Y ESTILO PARA EL HIMNARIO -->
-            <div style="margin-top:20px;background:rgba(0,0,0,0.25);border:1px solid rgba(255,255,255,0.08);border-radius:12px;padding:14px">
-              <div style="font-size:12px;font-weight:700;color:#C4B5FD;text-transform:uppercase;margin-bottom:8px">
-                🎻 Estilo Global para los Himnos:
-              </div>
-              <div class="grid2">
-                <div class="field">
-                  <label class="label">Arreglo e Instrumentación (Mantiene compás y tempo de la partitura):</label>
-                  <select id="batchStylePreset" style="width:100%;padding:8px;border-radius:8px;background:var(--card);color:var(--text);border:1px solid var(--border)">
-                    <option value="vienna_orchestra" selected>🎻 Gran Orquesta Sinfónica Clásica (Filarmónica de Viena: Cuerdas de Seda, Corno Francés, Maderas & Timbales)</option>
-                    <option value="traditional_organ">🕊️ Órgano de Tubos de Templo & Coro Sacro Tradicional (Catedral)</option>
-                    <option value="worship_piano">🎹 Piano Acústico de Concierto & Cuerdas Cálidas (Adoración Íntima)</option>
-                    <option value="pentecostal_band">🔥 Banda Pentecostal en Vivo (Batería Acústica, Bajo Melódico & Órgano Hammond B3)</option>
-                    <option value="acoustic_gospel">🎸 Gospel Acústico con Guitarras de Madera (Nylon & Cuerdas de Acero)</option>
-                    <option value="triumphant_brass">🎺 Metales Triunfales & Cuerdas Épicas (Himno Festivo Majestuoso)</option>
-                    <option value="original">✨ Orquestación Tradicional de Himnario (Fiel a la Partitura)</option>
-                  </select>
-                </div>
-                <div class="field">
-                  <label class="label">Voz & Coro:</label>
-                  <select id="batchVocalChoice" style="width:100%;padding:8px;border-radius:8px;background:var(--card);color:var(--text);border:1px solid var(--border)">
-                    <option value="choir" selected>Coro congregacional de iglesia al unísono (Acento latino natural)</option>
-                    <option value="male">Voz Masculina Solista de Adoración</option>
-                    <option value="female">Voz Femenina Solista de Adoración</option>
-                    <option value="instrumental">Pista Instrumental Pura (Sin Voces)</option>
-                  </select>
-                </div>
-              </div>
-
-              <!-- BOTONES DISPARADORES: 1 HIMNO SOLO O ÁLBUM DE 1 HORA -->
-              <div style="margin-top:16px;padding-top:14px;border-top:1px solid rgba(255,255,255,0.08)">
-                <div style="font-size:12px;font-weight:700;color:#C4B5FD;text-transform:uppercase;margin-bottom:10px">
-                  ⚡ Elige tu modo de producción:
-                </div>
-                <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
-                  <button type="button" class="btn-primary" id="btnLaunchSingleGlobal" style="background:linear-gradient(135deg,#3B82F6,#1D4ED8);font-size:13.5px;font-weight:700;padding:12px 22px;border:none;box-shadow:0 6px 18px rgba(37,99,235,0.35);display:inline-flex;align-items:center;gap:8px">
-                    <i class="ph ph-file-audio"></i> <span>🎵 Generar 1 Himno Solo (1 MP3)</span>
-                  </button>
-                  <button type="button" class="btn-primary" id="btnLaunchBatch" style="background:linear-gradient(135deg,#10B981,#059669);font-size:13.5px;font-weight:700;padding:12px 24px;border:none;box-shadow:0 6px 20px rgba(16,185,129,0.35);display:inline-flex;align-items:center;gap:8px">
-                    <i class="ph ph-rocket-launch"></i> <span>🚀 Generar Todo el Lote (Para Álbum 1 Hora)</span>
-                  </button>
-                </div>
-                <div style="margin-top:8px;font-size:11.5px;color:var(--muted)">
-                  • <b>1 Himno Solo:</b> Genera inmediatamente un MP3 individual del himno seleccionado (o usa el botón azul de cada tarjeta).<br>
-                  • <b>Todo el Lote:</b> Genera todos los himnos en fila para luego unirlos abajo en <b>1 Hora Non-Stop</b>.
-                </div>
-              </div>
-            </div>
-
-            <!-- PROGRESO DE GENERACIÓN INDIVIDUAL MP3 CON BARRA EN VIVO -->
-            <div id="singleProgressBox" style="display:none;margin-top:16px;background:rgba(37,99,235,0.08);border:1px solid rgba(59,130,246,0.35);border-radius:12px;padding:14px">
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
-                <span id="singleProgressTitle" style="font-weight:700;color:#93C5FD;font-size:13px">
-                  <i class="ph ph-spinner spinning"></i> Generando Himno en MP3...
-                </span>
-                <span id="singleProgressPct" style="font-weight:700;color:#93C5FD;font-size:13px">10%</span>
-              </div>
-              <div class="progress" style="height:9px;background:rgba(255,255,255,0.1);border-radius:10px;overflow:hidden">
-                <div id="singleProgressFill" style="width:10%;height:100%;background:linear-gradient(90deg,#2563EB,#60A5FA);border-radius:10px;transition:width 0.4s ease"></div>
-              </div>
-              <div id="singleProgressPhase" style="margin-top:8px;font-size:11.5px;color:#C4B5FD">Enviando notas, letra y acordes al motor de audio...</div>
-            </div>
-
-            <!-- PROGRESO DEL LOTE EN VIVO -->
-            <div id="batchProgressBox" style="display:none;margin-top:16px;background:rgba(16,185,129,0.06);border:1px solid rgba(16,185,129,0.25);border-radius:12px;padding:14px">
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
-                <span id="batchProgressTitle" style="font-weight:700;color:#6EE7B7;font-size:13px">Generando Himno 1 de 10...</span>
-                <span id="batchProgressPct" style="font-weight:700;color:#6EE7B7">10%</span>
-              </div>
-              <div class="progress" style="height:8px"><div id="batchProgressFill" style="width:10%;background:linear-gradient(90deg,#10B981,#34D399)"></div></div>
-              <div id="batchCompletedList" style="margin-top:10px;font-size:11.5px;color:var(--text);display:flex;flex-direction:column;gap:4px"></div>
-            </div>
-
-            <!-- MODO ÁLBUM CONTINUO (1 HORA NON-STOP) -->
-            <div id="albumCompilerBox" style="margin-top:24px;border:2px solid rgba(124,58,237,0.4);background:rgba(124,58,237,0.06);border-radius:14px;padding:18px">
-              <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
-                <i class="ph ph-disc" style="font-size:26px;color:#A78BFA"></i>
-                <div>
-                  <div style="font-weight:700;font-size:15px;color:#EDE9FE">Compilador de Álbum Non-Stop (1 Hora de Adoración Continua)</div>
-                  <div style="font-size:11.5px;color:var(--muted)">Une los himnos generados en una sola pista ininterrumpida con fundido cruzado (crossfade) celestial.</div>
-                </div>
-              </div>
-
-              <div class="grid2" style="margin-top:12px">
-                <div class="field">
-                  <label class="label">Título del Álbum:</label>
-                  <input type="text" id="albumTitleInput" value="Himnario Devocional - 1 Hora de Alabanza Continua" style="width:100%;padding:8px;border-radius:8px;background:var(--card);color:var(--text);border:1px solid var(--border)">
-                </div>
-                <div class="field">
-                  <label class="label">Fundido Cruzado (Crossfade): <span id="cfVal" style="color:#A78BFA;font-weight:700">4 seg</span></label>
-                  <input type="range" id="albumCrossfade" min="2" max="8" value="4" style="width:100%" oninput="$('cfVal').textContent = this.value + ' seg'">
-                </div>
-              </div>
-
-              <div style="margin-top:12px;display:flex;align-items:center;gap:12px;flex-wrap:wrap">
-                <button type="button" class="btn-primary" id="btnMergeAlbum" style="background:linear-gradient(135deg,#8B5CF6,#7C3AED);border:none;padding:10px 22px;font-weight:700;font-size:13px;display:inline-flex;align-items:center;gap:8px">
-                  <i class="ph ph-disc"></i> <span>📀 Unir Himnos en Álbum Continuo (1 Hora)</span>
-                </button>
-                <span id="albumMergeSpinner" style="display:none;font-size:12px;color:#C4B5FD">
-                  <i class="ph ph-spinner spinning"></i> Fusionando pistas con crossfade y masterizando...
-                </span>
-              </div>
-
-              <!-- Resultado del Álbum compilado -->
-              <div id="albumResultCard" style="display:none;margin-top:14px;background:rgba(0,0,0,0.3);border:1px solid rgba(52,211,153,0.3);border-radius:10px;padding:12px">
-                <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
-                  <div style="display:flex;align-items:center;gap:10px">
-                    <i class="ph ph-check-circle" style="color:#34D399;font-size:24px"></i>
-                    <div>
-                      <div id="albumResultTitle" style="font-weight:700;color:#fff">¡Álbum Continuo Creado con Éxito!</div>
-                      <div id="albumResultMeta" style="font-size:11px;color:var(--muted)">Duración: 52:14 • Pistas unidas: 10</div>
-                    </div>
-                  </div>
-                  <div style="display:flex;gap:8px">
-                    <button type="button" class="btn-play-sm" id="btnPlayAlbum"><i class="ph ph-play"></i> Escuchar Álbum</button>
-                    <a id="btnDownloadAlbum" href="#" class="btn-sec" style="color:#34D399;display:inline-flex;align-items:center;gap:5px;padding:6px 14px;border-radius:8px"><i class="ph ph-download-simple"></i> Descargar MP3</a>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-          </div>
         </div>
       </div>
 
@@ -6649,9 +6424,9 @@ html, body {
     <i class="ph ph-plus-circle"></i>
     <span>Crear</span>
   </a>
-  <a href="#" class="bnav-item" id="bnav-partituras" onclick="showView('partituras');return false;">
-    <i class="ph ph-waveform"></i>
-    <span>MIDI</span>
+  <a href="#" class="bnav-item" id="bnav-prompt" onclick="showView('prompt');return false;">
+    <i class="ph ph-magic-wand"></i>
+    <span>Prompt</span>
   </a>
   <a href="#" class="bnav-item" id="bnav-vozenoff" onclick="showView('vozenoff');return false;">
     <i class="ph ph-microphone-stage"></i>
@@ -6664,10 +6439,6 @@ html, body {
   <a href="#" class="bnav-item admin-bnav" id="bnav-usuarios" style="display:none;" onclick="showView('usuarios');return false;">
     <i class="ph ph-crown"></i>
     <span>👑 Usuarios</span>
-  </a>
-  <a href="#" class="bnav-item" id="bnav-prompt" onclick="showView('prompt');return false;">
-    <i class="ph ph-magic-wand"></i>
-    <span>Prompt</span>
   </a>
 </nav>
 
@@ -6774,7 +6545,7 @@ html, body {
         <i class="ph ph-magic-wand drawer-icon" style="color:#A78BFA"></i>
         <div class="drawer-item-text">
           <span class="drawer-item-title">Prompt Studio</span>
-          <span class="drawer-item-sub">Generador de Prompt Lyrics &amp; Style</span>
+          <span class="drawer-item-sub">Compositor de Letras &amp; Prompt Style</span>
         </div>
       </button>
 
@@ -7294,6 +7065,14 @@ $('instrumental').addEventListener('change', e => {
     $('lyricsInput').placeholder = "[Verse]\nEscribe aquí tu letra...";
   }
 });
+function updateCreateLyricsCharCount() {
+  const el = $('lyricsInput');
+  const badge = $('createLyricsCharCount');
+  if (!el || !badge) return;
+  const len = el.value.length;
+  try { badge.textContent = `${len.toLocaleString('es-AR')} / 5.000`; } catch (_) { badge.textContent = `${len} / 5.000`; }
+  badge.style.color = len > 4800 ? '#FCD34D' : 'var(--muted)';
+}
 $('lyricsInput').addEventListener('input', () => {
   const val = $('lyricsInput').value.trim();
   if (val && !val.toLowerCase().startsWith('[instrumental]') && $('instrumental').checked) {
@@ -7301,20 +7080,15 @@ $('lyricsInput').addEventListener('input', () => {
     $('lyricsInput').style.opacity = 1;
     $('lyricsInput').disabled = false;
   }
+  updateCreateLyricsCharCount();
 });
 $('clearAudio').addEventListener('click', () => {
   $('audioInput').value = '';
-  if (window.clearLoadedSkeleton) window.clearLoadedSkeleton();
-});
-$('audioInput').addEventListener('change', () => {
-  if ($('audioInput').files.length > 0 && window.clearLoadedSkeleton) {
-    window.clearLoadedSkeleton();
-  }
 });
 $('clearBtn').addEventListener('click', () => {
   ['styleInput','lyricsInput','titleInput','excludeInput','pronInput'].forEach(i => $(i).value = '');
   $('audioInput').value = '';
-  if (window.clearLoadedSkeleton) window.clearLoadedSkeleton();
+  updateCreateLyricsCharCount();
 });
 
 /* navegación entre pestañas */
@@ -7324,7 +7098,6 @@ function showView(viewName) {
   const views = {
     'crear': $('view-crear'),
     'prompt': $('view-prompt'),
-    'partituras': $('view-partituras'),
     'vozenoff': $('view-vozenoff'),
     'libreria': $('view-libreria'),
     'usuarios': $('view-usuarios')
@@ -7359,13 +7132,12 @@ function showView(viewName) {
 
 $('nav-crear').onclick = e => { e.preventDefault(); showView('crear'); };
 if ($('nav-prompt')) $('nav-prompt').onclick = e => { e.preventDefault(); showView('prompt'); };
-if ($('nav-partituras')) $('nav-partituras').onclick = e => { e.preventDefault(); showView('partituras'); };
 $('nav-vozenoff').onclick = e => { e.preventDefault(); showView('vozenoff'); };
 $('nav-libreria').onclick = e => { e.preventDefault(); showView('libreria'); };
 $('nav-usuarios').onclick = e => { e.preventDefault(); showView('usuarios'); };
 $('refreshUsersBtn').onclick = loadUsers;
 $('nav-ayuda').onclick = e => { e.preventDefault();
-  AppDialog.alert('1. Solapa "Crear Canción": Elige un preset o tu propio estilo, selecciona equipamiento de estudio con fotos reales y genera música con IA.\n\n2. Solapa "Prompt": Genera automáticamente Prompt Lyrics y Prompt Style profesionales sin consumir créditos UdioAPI, y envíalos directamente a Crear.\n\n3. Solapa "Voz en Off / Predicación": Restaura grabaciones de voz, elimina ruido y mezcla fondo musical suave con auto-ducking.\n\n4. Mi Librería: Escucha con reproducción continua, organiza favoritos y playlists, y descarga en MP3, WAV o FLAC.', {
+  AppDialog.alert('1. Solapa "Crear Canción": Elige un preset o tu propio estilo, selecciona equipamiento de estudio con fotos reales y genera música con IA.\n\n2. Solapa "Prompt": Compone letras originales completas con título mediante IA generativa (Prompt Lyrics) y genera instrucciones musicales (Prompt Style) sin consumir créditos UdioAPI, listos para enviar a Crear.\n\n3. Solapa "Voz en Off / Predicación": Restaura grabaciones de voz, elimina ruido y mezcla fondo musical suave con auto-ducking.\n\n4. Mi Librería: Escucha con reproducción continua, organiza favoritos y playlists, y descarga en MP3, WAV o FLAC.', {
     title: 'Cómo usar Rodrix Music Creator',
     type: 'info',
     icon: 'ph-book-open',
@@ -10221,698 +9993,6 @@ $('voiceoverForm').addEventListener('submit', async e => {
   }
 });
 
-/* ==========================================================================
-   ESCÁNER DE PARTITURAS & GENERADOR DE HIMNARIOS (OMR + BATCH + ÁLBUM 1 HORA)
-   ========================================================================== */
-let selectedSheetFiles = [];
-let scannedHymnsData = [];
-let currentBatchId = null;
-let batchPollTimer = null;
-let latestBatchResult = null;
-
-const sheetDropZone = $('sheetDropZone');
-const sheetFilesInput = $('sheetFilesInput');
-
-if (sheetDropZone && sheetFilesInput) {
-  sheetDropZone.addEventListener('click', () => sheetFilesInput.click());
-
-  sheetFilesInput.addEventListener('change', e => {
-    handleSheetFilesSelection(e.target.files);
-  });
-
-  ['dragenter', 'dragover'].forEach(name => {
-    sheetDropZone.addEventListener(name, e => {
-      e.preventDefault();
-      sheetDropZone.style.borderColor = '#8B5CF6';
-      sheetDropZone.style.background = 'rgba(139,92,246,0.08)';
-    });
-  });
-  ['dragleave', 'drop'].forEach(name => {
-    sheetDropZone.addEventListener(name, e => {
-      e.preventDefault();
-      sheetDropZone.style.borderColor = 'rgba(139,92,246,0.4)';
-      sheetDropZone.style.background = 'rgba(139,92,246,0.03)';
-    });
-  });
-  sheetDropZone.addEventListener('drop', e => {
-    if (e.dataTransfer && e.dataTransfer.files) {
-      handleSheetFilesSelection(e.dataTransfer.files);
-    }
-  });
-}
-
-function handleSheetFilesSelection(files) {
-  if (!files || !files.length) return;
-  selectedSheetFiles = Array.from(files).slice(0, 10);
-
-  const preview = $('sheetFileListPreview');
-  if (preview) {
-    preview.innerHTML = selectedSheetFiles.map((f, i) => `
-      <span style="font-size:11px;background:rgba(139,92,246,0.2);color:#DDD6FE;border:1px solid rgba(139,92,246,0.4);border-radius:6px;padding:3px 8px;display:inline-flex;align-items:center;gap:4px">
-        <i class="ph ph-file-text"></i> ${esc(f.name)} (${(f.size/1024).toFixed(0)} KB)
-      </span>
-    `).join('');
-  }
-
-  if ($('btnAnalyzeSheets')) {
-    $('btnAnalyzeSheets').disabled = false;
-  }
-  if ($('pianoRollStatusBadge') && files[0]) {
-    $('pianoRollStatusBadge').textContent = `MIDI Cargado: ${files[0].name} (${(files[0].size/1024).toFixed(0)} KB)`;
-    $('pianoRollStatusBadge').style.background = 'rgba(16, 185, 129, 0.2)';
-    $('pianoRollStatusBadge').style.color = '#6EE7B7';
-  }
-  if (typeof drawPianoRollDemo === 'function') {
-    drawPianoRollDemo('midiPianoRollCanvas');
-  }
-  showToast(`${selectedSheetFiles.length} archivo(s) MIDI seleccionado(s). Pulsa 'Procesar y Sintetizar Melodías'.`, 'info');
-}
-
-if ($('btnAnalyzeSheets')) {
-  $('btnAnalyzeSheets').addEventListener('click', async () => {
-    if (!selectedSheetFiles.length) return;
-
-    $('btnAnalyzeSheets').disabled = true;
-    if ($('sheetScanLoading')) $('sheetScanLoading').style.display = 'inline-flex';
-
-    const fd = new FormData();
-    selectedSheetFiles.forEach(f => fd.append('files', f));
-
-    try {
-      const resp = await fetch('/api/scan_sheet_music', { method: 'POST', body: fd });
-      if (!resp.ok) throw new Error('Error al escanear partituras');
-      const data = await resp.json();
-
-      scannedHymnsData = data.results || [];
-      renderScannedHymns();
-      showToast(`¡${scannedHymnsData.length} melodía(s) MIDI procesada(s) con éxito! Revisa los datos y pulsa Generar.`, 'ok');
-    } catch (err) {
-      showToast('Error al analizar: ' + err.message, 'err');
-    } finally {
-      $('btnAnalyzeSheets').disabled = false;
-      if ($('sheetScanLoading')) $('sheetScanLoading').style.display = 'none';
-    }
-  });
-}
-
-function renderScannedHymns() {
-  const container = $('scannedHymnsContainer');
-  const list = $('scannedHymnsList');
-  if (!container || !list) return;
-
-  if (!scannedHymnsData.length) {
-    container.style.display = 'none';
-    return;
-  }
-
-  container.style.display = 'block';
-  if ($('scannedCountBadge')) $('scannedCountBadge').textContent = scannedHymnsData.length;
-  if ($('sheetBatchBadge')) {
-    $('sheetBatchBadge').style.display = 'inline-flex';
-    if ($('sheetCountText')) $('sheetCountText').textContent = `${scannedHymnsData.length} Melodías MIDI Listas`;
-  }
-
-  list.innerHTML = scannedHymnsData.map((h, i) => `
-    <div class="hymn-card" data-idx="${i}" style="background:rgba(255,255,255,0.03);border:1px solid rgba(139,92,246,0.3);border-radius:10px;padding:14px;">
-      <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
-        <div style="display:flex;align-items:center;gap:10px;flex:1;min-width:240px">
-          <span style="background:#7C3AED;color:#fff;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700">${i+1}</span>
-          <input type="text" class="hymn-title-input" value="${esc(h.title)}" style="font-size:14px;font-weight:700;color:#fff;background:transparent;border:1px solid rgba(255,255,255,0.1);border-radius:6px;padding:4px 8px;width:100%" placeholder="Título del Himno">
-        </div>
-        <div style="display:flex;align-items:center;gap:6px">
-          <span class="badge" style="background:#4C1D95;color:#E9D5FF;border-color:#7C3AED;font-size:11px">${esc(h.key)}</span>
-          <span class="badge" style="background:rgba(52,211,153,0.15);color:#6EE7B7;border-color:rgba(52,211,153,0.3);font-size:11px">Compás: ${esc(h.meter)}</span>
-          <button type="button" class="icon-circle-btn del" onclick="removeScannedHymn(${i})" title="Quitar este himno"><i class="ph ph-trash"></i></button>
-        </div>
-      </div>
-
-      <div style="margin-top:8px;font-size:11.5px;color:var(--muted);display:flex;gap:16px;flex-wrap:wrap">
-        <div>🎼 <b>Armonía:</b> ${esc(h.chords || 'Armonía tradicional')}</div>
-        <div>⏱️ <b>Tempo:</b> ${esc(h.tempo || 'Andante')}</div>
-      </div>
-
-      ${h.audio_skeleton ? `
-      <!-- INDICADOR DE MELODÍA ORIGINAL DISPONIBLE -->
-      <div style="margin-top:8px;background:rgba(52,211,153,0.1);border:1px solid rgba(52,211,153,0.3);border-radius:8px;padding:8px 12px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
-        <div style="display:flex;align-items:center;gap:8px">
-          <i class="ph ph-music-notes" style="color:#34D399;font-size:18px"></i>
-          <div>
-            <div style="font-weight:700;font-size:12px;color:#A7F3D0">Melodía MIDI Real Sintetizada (${esc(h.meter || '12/8')} - ${esc(h.tempo || '54 BPM')})</div>
-            <div style="font-size:11px;color:var(--muted)">Guía de notas y tempo lento lista para condicionar a la IA a cantar la melodía exacta.</div>
-          </div>
-        </div>
-        <div style="display:flex;align-items:center;gap:6px">
-          <audio id="audioSkeleton_${i}" src="${h.audio_skeleton}" preload="none"></audio>
-          <button type="button" class="btn-sec" onclick="togglePlaySkeleton(${i})" style="padding:4px 10px;font-size:11px;border-radius:6px;display:inline-flex;align-items:center;gap:4px">
-            <i class="ph ph-speaker-high" id="iconSkeleton_${i}"></i> <span>Escuchar notas reales</span>
-          </button>
-        </div>
-      </div>
-      ` : ''}
-
-      <!-- ARREGLO E INSTRUMENTACIÓN PERSONALIZADA PARA ESTE HIMNO (PRESERVA COMPÁS Y TEMPO) -->
-      <div style="margin-top:8px">
-        <label style="font-size:11px;color:#A78BFA;font-weight:600">Arreglo e Instrumentación (Mantiene compás ${esc(h.meter)} y tempo original):</label>
-        <select class="hymn-preset-select" style="width:100%;padding:6px;border-radius:6px;background:rgba(0,0,0,0.3);color:var(--text);border:1px solid var(--border);font-size:11.5px;margin-top:2px">
-          <option value="inherit" selected>🌐 Usar Arreglo Global seleccionado arriba</option>
-          <option value="vienna_orchestra">🎻 Gran Orquesta Sinfónica Clásica (Filarmónica de Viena: Cuerdas de Seda, Corno Francés, Maderas, Timbales)</option>
-          <option value="traditional_organ">🕊️ Órgano de Tubos de Templo & Coro Sacro Tradicional (Catedral)</option>
-          <option value="worship_piano">🎹 Piano Acústico de Concierto & Cuerdas Cálidas (Adoración Íntima)</option>
-          <option value="pentecostal_band">🔥 Banda Pentecostal en Vivo (Batería Acústica, Bajo Melódico & Órgano Hammond B3)</option>
-          <option value="acoustic_gospel">🎸 Gospel Acústico con Guitarras de Madera (Nylon & Cuerdas de Acero)</option>
-          <option value="triumphant_brass">🎺 Metales Triunfales & Cuerdas Épicas (Himno Majestuoso)</option>
-          <option value="original">✨ Orquestación Tradicional de Himnario (Fiel a la Partitura)</option>
-        </select>
-      </div>
-
-      <!-- SELECTOR DE TEMPO Y VELOCIDAD (BPM) -->
-      <div style="margin-top:8px">
-        <label style="font-size:11px;color:#A78BFA;font-weight:600">⏱️ Tempo / Velocidad de Interpretación (BPM):</label>
-        <select class="hymn-tempo-select" style="width:100%;padding:6px;border-radius:6px;background:rgba(0,0,0,0.3);color:var(--text);border:1px solid var(--border);font-size:11.5px;margin-top:2px">
-          <option value="54" selected>🐢 Lento Devocional (54 BPM - Partitura Original)</option>
-          <option value="64">🕊️ Andante Solemne (64 BPM - Un poco más fluido)</option>
-          <option value="76">🚶 Moderato Devocional (76 BPM - Ritmo constante)</option>
-          <option value="90">⚡ Alegre / Marcha Triunfal (90 BPM - Rápido)</option>
-        </select>
-      </div>
-
-      <details style="margin-top:8px">
-        <summary style="font-size:11.5px;color:#A78BFA;cursor:pointer;font-weight:600">Ver / Editar Letra Extraída de la Partitura</summary>
-        <textarea class="hymn-lyrics-input" style="width:100%;min-height:90px;font-size:11.5px;margin-top:6px;padding:6px;background:rgba(0,0,0,0.3);border:1px solid var(--border);border-radius:6px;color:var(--text);font-family:inherit;white-space:pre">${esc(h.lyrics)}</textarea>
-      </details>
-
-      <!-- ACCIONES INDIVIDUALES DEL HIMNO (1 SOLO MP3 O CREADOR) -->
-      <div style="margin-top:10px;padding-top:10px;border-top:1px solid rgba(255,255,255,0.06);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-          <button type="button" class="btn-primary" id="btnGenSingle_${i}" onclick="generateSingleHymn(${i})" style="background:linear-gradient(135deg,#2563EB,#1D4ED8);border:none;padding:6px 14px;border-radius:7px;font-size:12px;font-weight:700;display:inline-flex;align-items:center;gap:6px;box-shadow:0 3px 10px rgba(37,99,235,0.25)">
-            <i class="ph ph-play-circle"></i> <span>🎵 Generar este Himno (1 Solo MP3)</span>
-          </button>
-          <button type="button" class="btn-sec" onclick="loadHymnIntoMainCreator(${i})" style="padding:6px 12px;border-radius:7px;font-size:11.5px;display:inline-flex;align-items:center;gap:5px">
-            <i class="ph ph-sliders"></i> <span>Cargar en Creador</span>
-          </button>
-        </div>
-      </div>
-
-      <!-- BARRA DE PROGRESO INDIVIDUAL EN VIVO PARA ESTE HIMNO -->
-      <div id="hymnProgressBox_${i}" style="display:none;margin-top:10px;background:rgba(37,99,235,0.08);border:1px solid rgba(59,130,246,0.35);border-radius:10px;padding:12px">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
-          <span id="hymnProgressText_${i}" style="font-weight:700;color:#93C5FD;font-size:12px">
-            <i class="ph ph-spinner spinning"></i> Generando MP3...
-          </span>
-          <span id="hymnProgressPct_${i}" style="font-weight:700;color:#93C5FD;font-size:12px">10%</span>
-        </div>
-        <div style="height:8px;background:rgba(255,255,255,0.08);border-radius:10px;overflow:hidden">
-          <div id="hymnProgressFill_${i}" style="width:10%;height:100%;background:linear-gradient(90deg,#2563EB,#60A5FA);border-radius:10px;transition:width 0.4s ease"></div>
-        </div>
-        <div id="hymnProgressPhase_${i}" style="margin-top:6px;font-size:11px;color:#C4B5FD">Enviando notas y compás a Udio v5...</div>
-      </div>
-
-      <!-- RESULTADO INDIVIDUAL DEL HIMNO (REPRODUCIR Y DESCARGAR) -->
-      <div id="hymnResult_${i}" style="display:none;margin-top:10px;background:rgba(37,99,235,0.12);border:1px solid rgba(59,130,246,0.35);border-radius:8px;padding:10px 14px">
-        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
-          <span style="font-size:12px;color:#93C5FD;font-weight:700;display:flex;align-items:center;gap:6px"><i class="ph ph-check-circle" style="color:#34D399;font-size:18px"></i> ¡MP3 Generado con Éxito!</span>
-          <div style="display:flex;gap:8px">
-            <button type="button" class="btn-play-sm" id="btnPlaySingle_${i}"><i class="ph ph-play"></i> Escuchar</button>
-            <a href="#" id="btnDownloadSingle_${i}" class="btn-sec" style="padding:5px 12px;font-size:11.5px;border-radius:7px;display:inline-flex;align-items:center;gap:4px" download><i class="ph ph-download-simple"></i> Descargar MP3</a>
-          </div>
-        </div>
-      </div>
-    </div>
-  `).join('');
-}
-
-window.togglePlaySkeleton = function(idx) {
-  const audio = $(`audioSkeleton_${idx}`);
-  const icon = $(`iconSkeleton_${idx}`);
-  if (!audio) return;
-  if (audio.paused) {
-    document.querySelectorAll('audio').forEach(a => { if (a !== audio) a.pause(); });
-    audio.play();
-    if (icon) icon.className = 'ph ph-pause';
-    audio.onended = () => { if (icon) icon.className = 'ph ph-speaker-high'; };
-  } else {
-    audio.pause();
-    if (icon) icon.className = 'ph ph-speaker-high';
-  }
-};
-
-window.removeScannedHymn = function(idx) {
-  scannedHymnsData.splice(idx, 1);
-  renderScannedHymns();
-};
-
-function buildHymnStylePrompt(orig, preset, customBpm) {
-  const meter = orig.meter || '4/4';
-  const bpm = customBpm ? parseInt(customBpm, 10) : 54;
-  let tempo = orig.tempo || 'Andante';
-  const key = orig.key || 'Do Mayor';
-  const chords = orig.chords || '';
-
-  // En compás 12/8 devocional tradicional o himno 297, ajustar descripción de tempo según BPM elegido:
-  if (meter === '12/8' || (orig.title && (orig.title.includes('297') || orig.title.toLowerCase().includes('quiero verle')))) {
-    if (bpm <= 56) {
-      tempo = 'slow reverent 12/8 compound meter, slow andante gospel hymn tempo, 54 BPM dotted-quarter note, relaxed peaceful sway, unhurried sacred pacing, zero rush, solemn and peaceful';
-    } else if (bpm <= 68) {
-      tempo = `reverent andante in 12/8 compound meter, gentle flowing tempo, ${bpm} BPM, steady unhurried sacred pacing`;
-    } else if (bpm <= 80) {
-      tempo = `moderato devotional in 12/8 compound meter, uplifting moderate tempo, ${bpm} BPM, reverent church pace`;
-    } else {
-      tempo = `allegro triumphant in 12/8 compound meter, joyful lively tempo, ${bpm} BPM, spirited hymnody`;
-    }
-  } else {
-    tempo = `tempo ${bpm} BPM, ${orig.tempo || 'Andante'}`;
-  }
-
-  // REGLA FUNDAMENTAL: El compás, tempo, armonía y tonalidad de la partitura NUNCA se alteran:
-  const rhythmConstraint = `strictly in ${meter} time signature (${meter} meter), tempo ${tempo}, key of ${key}, chord progression ${chords}, flawless rhythmic adherence to ${meter}, unhurried reverent pacing`;
-
-  let instr = '';
-  switch (preset) {
-    case 'vienna_orchestra':
-    case 'vienna_44':
-      instr = 'grand classical symphony orchestra, Vienna Philharmonic orchestral arrangement, soaring lush violin strings section, warm French horns, expressive oboe and woodwinds, concert orchestral timpani, noble sacred arrangement';
-      break;
-    case 'traditional_organ':
-      instr = 'majestic cathedral pipe organ, rich acoustic reverberation, solemn strings counter-melody, 4-part SATB choral harmonies, reverent traditional hymnal instrumentation';
-      break;
-    case 'worship_piano':
-      instr = 'solo concert grand piano, emotive warm cello and violin strings pad, intimate devotional acoustic prayer atmosphere, delicate expressive dynamics';
-      break;
-    case 'pentecostal_band':
-    case 'pentecostal_2step':
-      instr = 'live church worship band, authentic acoustic drum kit with snare and hi-hat, tempo 4/4, snare 2-4, kick 1-3, hit-hat, melodic electric bassline, Hammond B3 drawbar organ swells, acoustic rhythm guitar, energetic congregational praise';
-      break;
-    case 'acoustic_gospel':
-      instr = 'warm acoustic guitars, fingerpicked nylon strings, gentle acoustic percussion, upright acoustic bass, heartfelt authentic devotional atmosphere';
-      break;
-    case 'triumphant_brass':
-      instr = 'triumphant orchestral brass fanfare, shining trumpets, noble trombones, sweeping cinematic strings, majestic celebration of praise';
-      break;
-    case 'original':
-    default:
-      instr = orig.suggested_style || 'traditional sacred Christian worship hymn, reverent church arrangement';
-      break;
-  }
-
-  return `${instr}, ${rhythmConstraint}, uplifting sacred melody, emotive church choir in unison singing with clear Spanish pronunciation`;
-}
-
-window.generateSingleHymn = async function(idx) {
-  const card = document.querySelector(`#scannedHymnsList .hymn-card[data-idx="${idx}"]`);
-  const orig = scannedHymnsData[idx] || {};
-  const title = (card ? card.querySelector('.hymn-title-input').value.trim() : '') || orig.title || 'Himno Sagrado';
-  const lyrics = (card ? card.querySelector('.hymn-lyrics-input').value.trim() : '') || orig.lyrics || '';
-
-  // Preferir arreglo individual de la tarjeta si está definido; de lo contrario el global:
-  const cardSelect = card ? card.querySelector('.hymn-preset-select') : null;
-  const cardChoice = (cardSelect && cardSelect.value !== 'inherit') ? cardSelect.value : null;
-  const globalPreset = $('batchStylePreset') ? $('batchStylePreset').value : 'vienna_orchestra';
-  const chosenPreset = cardChoice || globalPreset;
-
-  const globalVocal = $('batchVocalChoice') ? $('batchVocalChoice').value : 'choir';
-  const cardTempoSelect = card ? card.querySelector('.hymn-tempo-select') : null;
-  const chosenBpm = cardTempoSelect ? parseInt(cardTempoSelect.value, 10) : 54;
-  const style = buildHymnStylePrompt(orig, chosenPreset, chosenBpm);
-
-  const btn = $(`btnGenSingle_${idx}`);
-  const cardProgBox = $(`hymnProgressBox_${idx}`);
-  const cardProgPct = $(`hymnProgressPct_${idx}`);
-  const cardProgFill = $(`hymnProgressFill_${idx}`);
-  const cardProgPhase = $(`hymnProgressPhase_${idx}`);
-  const resultEl = $(`hymnResult_${idx}`);
-
-  // Panel de progreso global
-  const gProgBox = $('singleProgressBox');
-  const gProgTitle = $('singleProgressTitle');
-  const gProgPct = $('singleProgressPct');
-  const gProgFill = $('singleProgressFill');
-  const gProgPhase = $('singleProgressPhase');
-
-  if (btn) btn.disabled = true;
-  if (resultEl) resultEl.style.display = 'none';
-
-  function updateProgressUI(pct, phaseText) {
-    if (cardProgBox) cardProgBox.style.display = 'block';
-    if (cardProgPct) cardProgPct.textContent = `${pct}%`;
-    if (cardProgFill) cardProgFill.style.width = `${pct}%`;
-    if (cardProgPhase) cardProgPhase.textContent = phaseText;
-
-    if (gProgBox) gProgBox.style.display = 'block';
-    if (gProgTitle) gProgTitle.innerHTML = `<i class="ph ph-spinner spinning"></i> Generando "${title}" en MP3...`;
-    if (gProgPct) gProgPct.textContent = `${pct}%`;
-    if (gProgFill) gProgFill.style.width = `${pct}%`;
-    if (gProgPhase) gProgPhase.textContent = phaseText;
-  }
-
-  updateProgressUI(10, `Iniciando síntesis en compás ${orig.meter || '4/4'} (54 BPM)...`);
-  showToast(`Iniciando generación de "${title}"...`, 'info');
-
-  const fd = new FormData();
-  fd.append('title', title);
-  fd.append('lyrics', lyrics);
-  fd.append('style', style);
-  fd.append('vocal_gender', globalVocal === 'female' ? 'female' : (globalVocal === 'male' ? 'male' : 'random'));
-  fd.append('include_lyrics', globalVocal === 'instrumental' ? 'false' : 'true');
-  fd.append('bypass_copyright', 'true');
-  fd.append('weirdness', '20');
-  fd.append('style_influence', '50');
-  fd.append('model', ($('modelInput') && $('modelInput').value) || 'chirp-v6');
-  fd.append('pronunciation', '');
-  fd.append('obfuscate', 'true');
-  fd.append('is_public_domain', ($('chkMidiPublicDomain') && $('chkMidiPublicDomain').checked) ? 'true' : 'false');
-  fd.append('target_bpm', chosenBpm.toString());
-
-  if (orig.skeleton_file) {
-    fd.append('skeleton_file', orig.skeleton_file);
-    fd.append('ignore_audio', 'false');
-    fd.append('audio_influence', '65');
-    fd.append('exclude_styles', 'fast tempo, uptempo, rushing, hurried, dance beat, fast swing, pop drums, electronic, cumbia, trap, syncopation, synth bass, synthesizer bass, 808 bass, electronic bass, fake bass');
-  } else {
-    fd.append('ignore_audio', 'true');
-    fd.append('audio_influence', '0');
-    fd.append('exclude_styles', 'cumbia, trap, electronic, metal, distortion, latin percussion, synth bass, synthesizer bass, 808 bass, electronic bass, fake bass');
-  }
-
-  try {
-    const res = await fetch('/api/transform', { method: 'POST', body: fd });
-    if (!res.ok) {
-      let errDetail = 'Error del servidor (HTTP ' + res.status + ')';
-      try {
-        const errJson = await res.json();
-        if (errJson && errJson.detail) errDetail = errJson.detail;
-      } catch (_) {}
-      throw new Error(errDetail);
-    }
-    const data = await res.json();
-    const taskId = data.task_id;
-
-    let pollSecs = 0;
-    const pollSingleTimer = setInterval(async () => {
-      pollSecs += 3;
-      try {
-        const sRes = await fetch('/api/status/' + taskId);
-        if (!sRes.ok) return;
-        const taskInfo = await sRes.json();
-
-        let pct = 15;
-        let phase = `Orquestando partitura en compás ${orig.meter || '4/4'}...`;
-        if (pollSecs >= 6 && pollSecs < 18) {
-          pct = Math.min(45, 15 + Math.round((pollSecs - 6) * 2.5));
-          phase = 'Sintetizando coro en unísono y dicción en español...';
-        } else if (pollSecs >= 18 && pollSecs < 36) {
-          pct = Math.min(75, 45 + Math.round((pollSecs - 18) * 1.6));
-          phase = 'Orquestando capas de cuerdas, viento y armonía...';
-        } else if (pollSecs >= 36) {
-          pct = Math.min(92, 75 + Math.round((pollSecs - 36) * 1.0));
-          phase = 'Masterizando audio devocional y codificando MP3...';
-        }
-        updateProgressUI(pct, `${phase} (${pollSecs}s)`);
-
-        if (taskInfo.status === 'COMPLETED') {
-          clearInterval(pollSingleTimer);
-          if (btn) btn.disabled = false;
-
-          updateProgressUI(100, '¡Himno completado con éxito!');
-          if (cardProgFill) cardProgFill.style.background = 'linear-gradient(90deg,#10B981,#34D399)';
-          if (gProgFill) gProgFill.style.background = 'linear-gradient(90deg,#10B981,#34D399)';
-          if (gProgTitle) gProgTitle.innerHTML = `<i class="ph ph-check-circle" style="color:#34D399"></i> ¡"${title}" Creado con Éxito!`;
-
-          await loadLibrary();
-
-          const tracks = taskInfo.tracks || [];
-          if (tracks.length > 0) {
-            const track = tracks[0];
-            if (resultEl) {
-              resultEl.style.display = 'block';
-              const playBtn = $(`btnPlaySingle_${idx}`);
-              const downLink = $(`btnDownloadSingle_${idx}`);
-              if (playBtn) playBtn.onclick = () => playTrack(track);
-              if (downLink) {
-                downLink.href = track.audio_url || `/api/audio_file/${track.id}`;
-                downLink.download = `${title}.mp3`;
-              }
-            }
-            playTrack(track);
-            showToast(`¡"${title}" ha sido generado como MP3 individual! Reproduciendo...`, 'ok');
-          }
-        } else if (taskInfo.status === 'ERROR') {
-          clearInterval(pollSingleTimer);
-          if (btn) btn.disabled = false;
-          currentDiagnosticTaskId = taskId;
-          if (cardProgPhase) cardProgPhase.innerHTML = `<span style="color:#EF4444"><i class="ph ph-x-circle"></i> Error al generar</span>`;
-          if (gProgPhase) gProgPhase.innerHTML = `<span style="color:#EF4444"><i class="ph ph-x-circle"></i> Error: ${esc(taskInfo.detail || 'Fallo')}</span> <a href="javascript:void(0)" onclick="downloadDiagnosticReport('${taskId}')" style="color:#93C5FD;text-decoration:underline;margin-left:8px;font-size:12px"><i class="ph ph-file-text"></i> [Descargar Informe TXT]</a>`;
-          showToast(`Error generando "${title}": ${taskInfo.detail || 'Fallo'}`, 'err');
-          if (taskInfo.catalog_rejection) {
-            showCatalogRejectionModal(taskId);
-          }
-        }
-      } catch (err) {
-        console.warn('Poll error:', err);
-      }
-    }, 3000);
-
-  } catch (err) {
-    if (btn) btn.disabled = false;
-    if (cardProgPhase) cardProgPhase.innerHTML = `<span style="color:#EF4444"><i class="ph ph-x-circle"></i> Error</span>`;
-    if (gProgPhase) gProgPhase.innerHTML = `<span style="color:#EF4444"><i class="ph ph-x-circle"></i> Error: ${esc(err.message)}</span>`;
-    showToast('Error al iniciar generación: ' + err.message, 'err');
-  }
-};
-
-window.clearLoadedSkeleton = function() {
-  window.activeLoadedSkeleton = null;
-  const badge = $('loadedSkeletonBadge');
-  if (badge) badge.style.display = 'none';
-  showToast('Guía melódica desvinculada del Creador', 'info');
-};
-
-window.loadHymnIntoMainCreator = function(idx) {
-  const card = document.querySelector(`#scannedHymnsList .hymn-card[data-idx="${idx}"]`);
-  const orig = scannedHymnsData[idx] || {};
-  const title = (card ? card.querySelector('.hymn-title-input').value.trim() : '') || orig.title || 'Himno Sagrado';
-  const lyrics = (card ? card.querySelector('.hymn-lyrics-input').value.trim() : '') || orig.lyrics || '';
-
-  const cardSelect = card ? card.querySelector('.hymn-preset-select') : null;
-  const cardChoice = (cardSelect && cardSelect.value !== 'inherit') ? cardSelect.value : null;
-  const globalPreset = $('batchStylePreset') ? $('batchStylePreset').value : 'vienna_orchestra';
-  const chosenPreset = cardChoice || globalPreset;
-  const cardTempoSelect = card ? card.querySelector('.hymn-tempo-select') : null;
-  const chosenBpm = cardTempoSelect ? parseInt(cardTempoSelect.value, 10) : 54;
-
-  const style = buildHymnStylePrompt(orig, chosenPreset, chosenBpm);
-
-  if ($('titleInput')) $('titleInput').value = title;
-  if ($('lyricsInput')) $('lyricsInput').value = lyrics;
-  if ($('styleInput')) $('styleInput').value = style;
-
-  if (orig.skeleton_file) {
-    window.activeLoadedSkeleton = orig.skeleton_file;
-    if ($('audioInfluence')) {
-      $('audioInfluence').value = '65';
-      if ($('aiVal')) $('aiVal').textContent = '65%';
-    }
-    const badge = $('loadedSkeletonBadge');
-    const bText = $('loadedSkeletonText');
-    if (badge) badge.style.display = 'flex';
-    if (bText) bText.textContent = `Melodía real vinculada: "${title}" (${orig.meter || '12/8'} - ${orig.tempo || '54 BPM'})`;
-    showToast(`¡"${title}" cargado con Guía Melódica activa (54 BPM en compás ${orig.meter || '12/8'})!`, 'ok');
-  } else {
-    window.activeLoadedSkeleton = null;
-    const badge = $('loadedSkeletonBadge');
-    if (badge) badge.style.display = 'none';
-    showToast(`¡"${title}" cargado en el Creador Principal!`, 'ok');
-  }
-
-  showView('crear');
-
-  setTimeout(() => {
-    const el = $('lyricsInput') || $('titleInput');
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      el.focus();
-    }
-  }, 120);
-};
-
-
-if ($('btnLaunchSingleGlobal')) {
-  $('btnLaunchSingleGlobal').addEventListener('click', () => {
-    if (!scannedHymnsData.length) {
-      showToast('Primero analiza al menos una partitura.', 'warn');
-      return;
-    }
-    generateSingleHymn(0);
-  });
-}
-
-if ($('btnLaunchBatch')) {
-  $('btnLaunchBatch').addEventListener('click', async () => {
-    if (!scannedHymnsData.length) {
-      showToast('Primero analiza al menos una partitura.', 'warn');
-      return;
-    }
-
-    const hymnCards = document.querySelectorAll('#scannedHymnsList .hymn-card');
-    const globalPreset = $('batchStylePreset').value;
-    const globalVocal = $('batchVocalChoice').value;
-
-    const hymnsToGenerate = [];
-    hymnCards.forEach((card, idx) => {
-      const orig = scannedHymnsData[idx] || {};
-      const title = card.querySelector('.hymn-title-input').value.trim() || orig.title;
-      const lyrics = card.querySelector('.hymn-lyrics-input').value.trim() || orig.lyrics;
-
-      const cardSelect = card ? card.querySelector('.hymn-preset-select') : null;
-      const cardChoice = (cardSelect && cardSelect.value !== 'inherit') ? cardSelect.value : null;
-      const chosenPreset = cardChoice || globalPreset;
-      const style = buildHymnStylePrompt(orig, chosenPreset);
-
-      hymnsToGenerate.push({
-        title: title,
-        lyrics: lyrics,
-        style: style,
-        key: orig.key,
-        vocal_gender: globalVocal === 'female' ? 'female' : (globalVocal === 'male' ? 'male' : 'random'),
-        is_instrumental: globalVocal === 'instrumental',
-        model: ($('modelInput') && $('modelInput').value) || 'chirp-v6'
-      });
-    });
-
-    $('btnLaunchBatch').disabled = true;
-    $('batchProgressBox').style.display = 'block';
-    $('batchProgressTitle').textContent = `Iniciando cola de ${hymnsToGenerate.length} himnos...`;
-    $('batchProgressPct').textContent = '0%';
-    $('batchProgressFill').style.width = '0%';
-    $('batchCompletedList').innerHTML = '';
-
-    try {
-      const res = await fetch('/api/batch_generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ hymns: hymnsToGenerate })
-      });
-      if (!res.ok) {
-        let errDetail = 'Error al iniciar cola de generación (HTTP ' + res.status + ')';
-        try {
-          const errJson = await res.json();
-          if (errJson && errJson.detail) errDetail = errJson.detail;
-        } catch (_) {}
-        throw new Error(errDetail);
-      }
-      const data = await res.json();
-      currentBatchId = data.batch_id;
-
-      if (batchPollTimer) clearInterval(batchPollTimer);
-      batchPollTimer = setInterval(pollBatchStatus, 3500);
-      pollBatchStatus();
-      showToast('Generación en lote iniciada. Se irá creando cada himno uno a uno.', 'info');
-    } catch (err) {
-      showToast('Error: ' + err.message, 'err');
-      $('btnLaunchBatch').disabled = false;
-    }
-  });
-}
-
-async function pollBatchStatus() {
-  if (!currentBatchId) return;
-  try {
-    const res = await fetch(`/api/batch_status/${currentBatchId}`);
-    if (!res.ok) return;
-    const task = await res.json();
-    latestBatchResult = task;
-
-    $('batchProgressTitle').textContent = task.current_title || 'Generando himnos...';
-    $('batchProgressPct').textContent = `${task.progress_pct}%`;
-    $('batchProgressFill').style.width = `${task.progress_pct}%`;
-
-    if (task.completed_tracks && task.completed_tracks.length > 0) {
-      $('batchCompletedList').innerHTML = task.completed_tracks.map(t => `
-        <div style="display:flex;align-items:center;gap:6px;color:#34D399">
-          <i class="ph ph-check-circle"></i> <span>✓ ${esc(t.title)} (Listo)</span>
-        </div>
-      `).join('');
-    }
-
-    if (task.status === 'COMPLETED') {
-      clearInterval(batchPollTimer);
-      batchPollTimer = null;
-      $('btnLaunchBatch').disabled = false;
-      showToast('¡Todos los himnos han sido generados exitosamente!', 'ok');
-      await loadLibrary();
-    }
-  } catch (e) {
-    console.warn('Error polling batch:', e);
-  }
-}
-
-if ($('btnMergeAlbum')) {
-  $('btnMergeAlbum').addEventListener('click', async () => {
-    let trackIds = [];
-    if (latestBatchResult && latestBatchResult.completed_tracks && latestBatchResult.completed_tracks.length > 0) {
-      trackIds = latestBatchResult.completed_tracks.map(t => t.id);
-    }
-    if (!trackIds.length) {
-      const checkedBoxes = document.querySelectorAll('.track-select-chk:checked');
-      trackIds = Array.from(checkedBoxes).map(cb => cb.dataset.id);
-    }
-    if (!trackIds.length && $('libList')._tracks) {
-      trackIds = $('libList')._tracks.slice(0, 10).map(t => t.id);
-    }
-
-    if (trackIds.length < 2) {
-      AppDialog.alert('Se necesitan al menos 2 canciones para compilar un álbum continuo. Genera primero los himnos o selecciónalos en la Librería.', {
-      title: 'Compilador de Álbum Continuo',
-      type: 'warning',
-      icon: 'ph-disc',
-      confirmText: 'Entendido'
-    });
-      return;
-    }
-
-    const albumTitle = $('albumTitleInput').value.trim() || 'Himnario Devocional - 1 Hora de Adoración Continua';
-    const crossfade = parseFloat($('albumCrossfade').value) || 4.0;
-
-    $('btnMergeAlbum').disabled = true;
-    $('albumMergeSpinner').style.display = 'inline-flex';
-    $('albumResultCard').style.display = 'none';
-
-    try {
-      const res = await fetch('/api/merge_continuous_album', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          track_ids: trackIds,
-          album_title: albumTitle,
-          crossfade_sec: crossfade
-        })
-      });
-      if (!res.ok) {
-        const j = await res.json().catch(()=>({}));
-        throw new Error(j.detail || 'Fallo al unir álbum');
-      }
-      const data = await res.json();
-
-      $('albumResultCard').style.display = 'block';
-      $('albumResultTitle').textContent = `📀 ${data.title}`;
-      $('albumResultMeta').textContent = `Duración Total: ${fmtDur(data.duration)} • ${data.tracks_count} Himnos enlazados con crossfade`;
-
-      $('btnPlayAlbum').onclick = () => {
-        playTrack({ id: data.album_id, title: data.title, audio_url: data.audio_url });
-      };
-      $('btnDownloadAlbum').href = data.audio_url;
-      $('btnDownloadAlbum').download = `${data.title}.mp3`;
-
-      showToast('¡Álbum continuo de 1 hora creado con éxito!', 'ok');
-      await loadLibrary();
-    } catch (err) {
-      showToast('Error creando álbum: ' + err.message, 'err');
-    } finally {
-      $('btnMergeAlbum').disabled = false;
-      $('albumMergeSpinner').style.display = 'none';
-    }
-  });
-}
-
 /* consola */
 function logLine(text, cls){
   const c = $('console');
@@ -11145,12 +10225,6 @@ $('genForm').addEventListener('submit', async e => {
   fd.append('client_operation_id', clientOpId);
   if ($('audioInput').files[0]) {
     fd.append('audio', $('audioInput').files[0]);
-  } else if (window.activeLoadedSkeleton) {
-    fd.append('skeleton_file', window.activeLoadedSkeleton);
-    fd.append('ignore_audio', 'false');
-    if (parseInt($('audioInfluence').value || '0', 10) < 50) {
-      fd.set('audio_influence', '65');
-    }
   }
 
   $('console').innerHTML = '';
@@ -17873,7 +16947,6 @@ document.addEventListener('DOMContentLoaded', () => {
   loadUserInfo();
   setStudioMode(currentStudioMode);
   initVisualMetricWidget();
-  drawPianoRollDemo('midiPianoRollCanvas');
   initBroadcastVuMeter();
 
   // Restaurar y reanudar tarea pendiente tras recarga o reinicio del navegador
@@ -18122,126 +17195,6 @@ function updateMusicalKey() {
     }
   }
   if (typeof scheduleStyleFinalPreview === 'function') scheduleStyleFinalPreview();
-}
-
-// --- 5. PIANO ROLL PREVIEW CANVAS & CURATED HYMNS ---
-function drawPianoRollDemo(canvasId) {
-  const canvas = $(canvasId);
-  if (!canvas) return;
-  const ctx = canvas.getContext('2d');
-  const w = canvas.width;
-  const h = canvas.height;
-
-  // Background grid
-  ctx.fillStyle = '#090A14';
-  ctx.fillRect(0, 0, w, h);
-
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
-  ctx.lineWidth = 1;
-
-  // Horizontal pitch lines
-  const rows = 12;
-  const rowHeight = h / rows;
-  for (let i = 0; i <= rows; i++) {
-    ctx.beginPath();
-    ctx.moveTo(0, i * rowHeight);
-    ctx.lineTo(w, i * rowHeight);
-    ctx.stroke();
-  }
-
-  // Vertical measure lines
-  const cols = 16;
-  const colWidth = w / cols;
-  for (let j = 0; j <= cols; j++) {
-    ctx.beginPath();
-    ctx.strokeStyle = (j % 4 === 0) ? 'rgba(99, 102, 241, 0.3)' : 'rgba(255, 255, 255, 0.04)';
-    ctx.moveTo(j * colWidth, 0);
-    ctx.lineTo(j * colWidth, h);
-    ctx.stroke();
-  }
-
-  // Draw colorful MIDI note bars
-  const notes = [
-    { col: 0, row: 8, len: 2, color: '#6366F1' },
-    { col: 2, row: 6, len: 1.5, color: '#818CF8' },
-    { col: 4, row: 5, len: 2.5, color: '#10B981' },
-    { col: 7, row: 6, len: 1, color: '#34D399' },
-    { col: 8, row: 8, len: 2, color: '#F59E0B' },
-    { col: 10, row: 4, len: 3, color: '#FBBF24' },
-    { col: 13, row: 5, len: 2, color: '#EC4899' },
-    { col: 15, row: 7, len: 1, color: '#A78BFA' }
-  ];
-
-  notes.forEach(n => {
-    const x = n.col * colWidth + 2;
-    const y = n.row * rowHeight + 2;
-    const nw = n.len * colWidth - 4;
-    const nh = rowHeight - 4;
-
-    ctx.fillStyle = n.color;
-    ctx.beginPath();
-    ctx.roundRect(x, y, nw, nh, 4);
-    ctx.fill();
-
-    // Note highlight border
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.4)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-  });
-}
-
-function loadCuratedHymn(hymnId) {
-  const hymnData = {
-    'sublime_gracia': {
-      title: 'Sublime Gracia (Amazing Grace)',
-      meter: '3/4',
-      key: 'G Mayor',
-      bpm: 88,
-      notes: 'Melodía tradicional pentatónica en compás 3/4.'
-    },
-    'cuan_grande_es_el': {
-      title: 'Cuán Grande Es Él',
-      meter: '4/4',
-      key: 'Bb Mayor',
-      bpm: 78,
-      notes: 'Melodía sueca solemne O Store Gud.'
-    },
-    'castillo_fuerte': {
-      title: 'Castillo Fuerte Es Nuestro Dios',
-      meter: '4/4',
-      key: 'D Mayor',
-      bpm: 96,
-      notes: 'Himno de la Reforma de Martín Lutero (Salmo 46).'
-    },
-    'santo_santo_santo': {
-      title: 'Santo, Santo, Santo',
-      meter: '4/4',
-      key: 'E Mayor',
-      bpm: 86,
-      notes: 'Melodía Nicaea de John B. Dykes.'
-    }
-  };
-
-  const h = hymnData[hymnId];
-  if (!h) return;
-
-  if ($('pianoRollStatusBadge')) {
-    $('pianoRollStatusBadge').textContent = `Cargado: ${h.title} (${h.meter})`;
-    $('pianoRollStatusBadge').style.background = 'rgba(16, 185, 129, 0.2)';
-    $('pianoRollStatusBadge').style.color = '#6EE7B7';
-  }
-
-  drawPianoRollDemo('midiPianoRollCanvas');
-  showToast(`Himno preparado: ${h.title}`);
-}
-
-function openAlbumStitcherModal() {
-  AppDialog.alert('Compilador de Álbum Continuo de 1 Hora:\n\nSelecciona pistas en Mi Librería usando las casillas de verificación para compilar un setlist continuo sin silencios con normalización EBU R128 (-14 LUFS).', {
-    title: 'Compilador de Álbum Continuo',
-    type: 'info',
-    icon: 'ph-disc',
-    confirmText: 'Entendido'
-  });
 }
 
 // --- 6. BROADCAST VU METER & VOCAL CHANNEL STRIP CON AUDIO REAL ---
@@ -18565,7 +17518,7 @@ function renderLibraryFiltered(tracks) {
 }
 
 /* ==========================================================================
-   RODRIX PROMPT STUDIO 2.2.0 (PROMPT LYRICS & PROMPT STYLE — 0 CRÉDITOS)
+   RODRIX PROMPT STUDIO 2.2.1 (COMPOSITOR DE LETRAS IA + PROMPT STYLE — 0 CRÉDITOS)
    ========================================================================== */
 window.RodrixPromptStudio = (function() {
   let presetsLoaded = false;
@@ -18576,8 +17529,10 @@ window.RodrixPromptStudio = (function() {
   let activeStylePresetId = '';
   let lyricsVariation = 0;
   let styleVariation = 0;
+  let isGeneratingLyrics = false;
+  let lastLyricsMeta = null;
   let lastStyleMeta = null;
-  let copyTimers = { lyrics: null, style: null };
+  let copyTimers = { lyrics: null, title: null, style: null };
 
   function valOf(id) {
     const el = $(id);
@@ -18592,6 +17547,62 @@ window.RodrixPromptStudio = (function() {
 
   function formatNumberEs(n) {
     try { return Number(n || 0).toLocaleString('es-AR'); } catch (_) { return String(n || 0); }
+  }
+
+  function setLyricsError(msg) {
+    const box = $('psLyricsErrorBox');
+    const txt = $('psLyricsErrorText');
+    if (!box || !txt) return;
+    if (!msg) {
+      box.style.display = 'none';
+      txt.textContent = '';
+      return;
+    }
+    txt.textContent = String(msg);
+    box.style.display = 'flex';
+  }
+
+  function setLyricsLoading(active, isRegenerate = false) {
+    const bar = $('psLyricsLoading');
+    const txt = $('psLyricsLoadingText');
+    const genBtn = $('psLyricsGenBtn');
+    const regBtn = $('psLyricsRegenBtn');
+    if (bar) bar.style.display = active ? 'flex' : 'none';
+    if (txt && active) {
+      txt.textContent = isRegenerate
+        ? 'Componiendo una nueva canción completamente distinta con IA generativa...'
+        : 'Componiendo una letra original completa con IA generativa...';
+    }
+    if (genBtn) genBtn.disabled = !!active;
+    if (regBtn) regBtn.disabled = !!active;
+  }
+
+  async function copyTextSafe(text) {
+    let copied = false;
+    // Ejecutar fallback sincrónico primero mientras el gesto de usuario está activo (compatible con Edge, Safari y Android WebView)
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.top = '0';
+      ta.style.left = '0';
+      ta.style.opacity = '0';
+      ta.style.pointerEvents = 'none';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      ta.setSelectionRange(0, text.length);
+      copied = Boolean(document.execCommand('copy'));
+      document.body.removeChild(ta);
+    } catch (_) {}
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      try {
+        await navigator.clipboard.writeText(text);
+        copied = true;
+      } catch (_) {}
+    }
+    return copied;
   }
 
   function updateCharCounter(mode) {
@@ -18672,6 +17683,7 @@ window.RodrixPromptStudio = (function() {
     if (!preset) return;
     activeLyricsPresetId = preset.id || '';
     lyricsVariation = 0;
+    setLyricsError('');
     highlightPresetChip('psLyricsPresetsBar', activeLyricsPresetId);
     if (preset.id === 'libre') {
       clearLyrics(true);
@@ -18690,8 +17702,10 @@ window.RodrixPromptStudio = (function() {
     setVal('psLyricsDepth', preset.poetic_depth || 'balanced');
     setVal('psLyricsRhyme', preset.rhyme_type || 'natural');
     setVal('psLyricsStructure', preset.structure || '');
+    setVal('psLyricsGenre', preset.genre || '');
+    setVal('psLyricsDuration', preset.duration_hint || '');
     setVal('psLyricsExtra', preset.additional_instructions || '');
-    showToast(`Preset "${preset.label}" cargado. Puedes editar cualquier campo o generar directamente.`, 'info');
+    showToast(`Preset "${preset.label}" cargado. Editalo libremente o pulsá GENERAR LETRA.`, 'info');
   }
 
   function applyStylePreset(preset) {
@@ -18755,7 +17769,11 @@ window.RodrixPromptStudio = (function() {
     }
   }
 
-  function buildLyricsPayload(variation) {
+  function buildLyricsPayload(variation, isRegenerate = false) {
+    const keepTitleEl = $('psLyricsKeepTitle');
+    const keepTitle = Boolean(keepTitleEl && keepTitleEl.checked);
+    const currentLyrics = ($('psLyricsOutput') ? String($('psLyricsOutput').value || '') : '').trim();
+    const currentTitle = valOf('psLyricsTitleOutput');
     return {
       description: valOf('psLyricsDesc'),
       theme: valOf('psLyricsTheme'),
@@ -18767,8 +17785,13 @@ window.RodrixPromptStudio = (function() {
       poetic_depth: valOf('psLyricsDepth') || 'balanced',
       rhyme_type: valOf('psLyricsRhyme') || 'natural',
       structure: valOf('psLyricsStructure'),
+      genre: valOf('psLyricsGenre'),
+      duration_hint: valOf('psLyricsDuration'),
       additional_instructions: valOf('psLyricsExtra'),
-      variation: variation
+      variation: variation,
+      previous_lyrics: isRegenerate ? currentLyrics : '',
+      previous_title: (isRegenerate || keepTitle) ? currentTitle : '',
+      keep_title: keepTitle
     };
   }
 
@@ -18807,15 +17830,17 @@ window.RodrixPromptStudio = (function() {
   }
 
   async function generateLyrics(isRegenerate = false) {
+    if (isGeneratingLyrics) return null;
     const nextVar = isRegenerate ? (lyricsVariation + 1) : 0;
-    const payload = buildLyricsPayload(nextVar);
-    if (!payload.description && !payload.theme && !payload.required_words && !payload.main_message && !payload.emotions && !payload.additional_instructions) {
-      showToast('Describe brevemente la letra que deseas crear o selecciona un preset rápido.', 'warn');
+    const payload = buildLyricsPayload(nextVar, isRegenerate);
+    if (!payload.description && !payload.theme && !payload.required_words && !payload.main_message && !payload.emotions && !payload.genre && !payload.additional_instructions) {
+      showToast('Describí brevemente la canción que imaginás o seleccioná un preset rápido.', 'warn');
       if ($('psLyricsDesc')) $('psLyricsDesc').focus();
       return null;
     }
-    const btn = isRegenerate ? $('psLyricsRegenBtn') : $('psLyricsGenBtn');
-    if (btn) btn.disabled = true;
+    isGeneratingLyrics = true;
+    setLyricsError('');
+    setLyricsLoading(true, isRegenerate);
     try {
       const res = await fetch('/api/prompt-studio/lyrics', {
         method: 'POST',
@@ -18825,25 +17850,49 @@ window.RodrixPromptStudio = (function() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(data.detail || `Error HTTP ${res.status}`);
+        const errMsg = data.detail || (res.status === 429
+          ? 'El compositor alcanzó temporalmente su límite de frecuencia. Esperá unos segundos y volvé a intentarlo.'
+          : res.status === 503
+            ? 'El proveedor de IA generativa no está disponible en este momento. Intentá nuevamente en unos instantes.'
+            : `Error HTTP ${res.status}`);
+        setLyricsError(errMsg);
+        showToast(errMsg, 'err');
+        return null;
       }
       lyricsVariation = nextVar;
+      const composedLyrics = String(data.lyrics || data.prompt || '').trim();
+      const composedTitle = String(data.title || '').trim();
+      lastLyricsMeta = {
+        provider: data.provider || '',
+        model: data.model || '',
+        engine_label: data.engine_label || 'Compositor con IA Generativa',
+        language: data.language || 'es',
+        title: composedTitle,
+        variation: nextVar
+      };
+      if ($('psLyricsTitleOutput')) {
+        if (composedTitle) $('psLyricsTitleOutput').value = composedTitle;
+      }
       if ($('psLyricsOutput')) {
-        $('psLyricsOutput').value = data.prompt || '';
+        $('psLyricsOutput').value = composedLyrics;
       }
       updateCharCounter('lyrics');
       const note = $('psLyricsEngineNote');
       if (note) {
-        const varTxt = nextVar > 0 ? ` • Variación #${nextVar + 1}` : '';
-        note.innerHTML = `<i class="ph ph-check-circle" style="color:#34D399"></i> Motor Semántico Local • Idioma: ${esc((data.language || 'es').toUpperCase())}${varTxt} • 0 créditos`;
+        const varTxt = nextVar > 0 ? ` • Versión #${nextVar + 1}` : '';
+        const eng = esc(lastLyricsMeta.engine_label);
+        note.innerHTML = `<i class="ph ph-check-circle" style="color:#34D399"></i> ${eng} • Idioma: ${esc((lastLyricsMeta.language || 'es').toUpperCase())}${varTxt} • 0 créditos UdioAPI`;
       }
-      showToast(isRegenerate ? 'Nueva variación de Prompt Lyrics generada.' : 'Prompt Lyrics generado y listo para editar.', 'ok');
+      showToast(isRegenerate ? 'Nueva canción original compuesta con éxito.' : 'Letra original y título generados con éxito.', 'ok');
       return data;
     } catch (err) {
-      showToast('Error al generar Prompt Lyrics: ' + err.message, 'err');
+      const errMsg = 'No se pudo conectar con el compositor de letras: ' + (err && err.message ? err.message : 'Error de red');
+      setLyricsError(errMsg);
+      showToast(errMsg, 'err');
       return null;
     } finally {
-      if (btn) btn.disabled = false;
+      isGeneratingLyrics = false;
+      setLyricsLoading(false, isRegenerate);
     }
   }
 
@@ -18901,38 +17950,43 @@ window.RodrixPromptStudio = (function() {
     }
   }
 
-  async function copyOutput(mode) {
-    const out = $(mode === 'style' ? 'psStyleOutput' : 'psLyricsOutput');
-    const btn = $(mode === 'style' ? 'psStyleCopyBtn' : 'psLyricsCopyBtn');
-    const text = out ? out.value.trim() : '';
-    if (!text) {
-      showToast('Primero genera o escribe un prompt para copiar.', 'info');
+  async function copyTitle() {
+    const titleEl = $('psLyricsTitleOutput');
+    const btn = $('psLyricsCopyTitleBtn');
+    const titleText = titleEl ? String(titleEl.value || '').trim() : '';
+    if (!titleText) {
+      showToast('Primero generá o escribí un título para copiar.', 'info');
       return false;
     }
-    let copied = false;
-    // Ejecutar fallback sincrónico primero mientras el gesto de usuario está activo (compatible con Edge, Safari y Android WebView)
-    try {
-      const ta = document.createElement('textarea');
-      ta.value = text;
-      ta.setAttribute('readonly', '');
-      ta.style.position = 'fixed';
-      ta.style.top = '0';
-      ta.style.left = '0';
-      ta.style.opacity = '0';
-      ta.style.pointerEvents = 'none';
-      document.body.appendChild(ta);
-      ta.focus();
-      ta.select();
-      ta.setSelectionRange(0, text.length);
-      copied = Boolean(document.execCommand('copy'));
-      document.body.removeChild(ta);
-    } catch (_) {}
-    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-      try {
-        await navigator.clipboard.writeText(text);
-        copied = true;
-      } catch (_) {}
+    const copied = await copyTextSafe(titleText);
+    if (!copied) {
+      showToast('No se pudo copiar automáticamente; seleccioná el título manualmente.', 'warn');
+      return false;
     }
+    if (btn) {
+      if (copyTimers.title) clearTimeout(copyTimers.title);
+      btn.classList.add('ps-btn-copied');
+      btn.innerHTML = '<i class="ph ph-check"></i> <span>¡Copiado!</span>';
+      copyTimers.title = setTimeout(() => {
+        btn.classList.remove('ps-btn-copied');
+        btn.innerHTML = '<i class="ph ph-copy"></i> <span>Copiar título</span>';
+        copyTimers.title = null;
+      }, 1800);
+    }
+    showToast('Título copiado al portapapeles.', 'ok');
+    return true;
+  }
+
+  async function copyOutput(mode) {
+    const isStyle = (mode === 'style');
+    const out = $(isStyle ? 'psStyleOutput' : 'psLyricsOutput');
+    const btn = $(isStyle ? 'psStyleCopyBtn' : 'psLyricsCopyBtn');
+    const text = out ? out.value.trim() : '';
+    if (!text) {
+      showToast(isStyle ? 'Primero genera o escribe un prompt para copiar.' : 'Primero generá o escribí una letra para copiar.', 'info');
+      return false;
+    }
+    const copied = await copyTextSafe(text);
     if (!copied) {
       showToast('No se pudo copiar automáticamente; selecciona el texto manualmente.', 'warn');
       return false;
@@ -18947,7 +18001,7 @@ window.RodrixPromptStudio = (function() {
         copyTimers[mode] = null;
       }, 1800);
     }
-    showToast('Prompt copiado al portapapeles.', 'ok');
+    showToast(isStyle ? 'Prompt copiado al portapapeles.' : 'Letra completa copiada al portapapeles.', 'ok');
     return true;
   }
 
@@ -18956,27 +18010,51 @@ window.RodrixPromptStudio = (function() {
     const out = $(isStyle ? 'psStyleOutput' : 'psLyricsOutput');
     const text = out ? out.value.trim() : '';
     if (!text) {
-      showToast('Primero genera o redacta un prompt antes de enviarlo a Crear.', 'info');
+      showToast(isStyle ? 'Primero genera o redacta un prompt antes de enviarlo a Crear.' : 'Primero generá o escribí una letra antes de enviarla a Crear.', 'info');
       return false;
     }
     const targetId = isStyle ? 'styleInput' : 'lyricsInput';
     const targetEl = $(targetId);
     if (!targetEl) return false;
 
-    const existing = String(targetEl.value || '').trim();
-    if (existing && existing !== text) {
-      const labelName = isStyle ? 'Prompt Style (Estilo / Género)' : 'Prompt Lyrics (Letra)';
-      const ok = await AppDialog.confirm(
-        `El campo "${labelName}" en Crear ya tiene contenido escrito.\n\n¿Deseas reemplazarlo con el prompt generado?`,
-        {
-          title: 'Confirmar reemplazo en Crear',
-          type: 'warning',
-          icon: 'ph-warning-circle',
-          confirmText: 'Reemplazar',
-          cancelText: 'Mantener actual'
-        }
-      );
-      if (!ok) return false;
+    const titleText = !isStyle ? valOf('psLyricsTitleOutput') : '';
+    const titleInputEl = !isStyle ? $('titleInput') : null;
+    const existingLyrics = String(targetEl.value || '').trim();
+    const existingTitle = titleInputEl ? String(titleInputEl.value || '').trim() : '';
+
+    if (isStyle) {
+      if (existingLyrics && existingLyrics !== text) {
+        const ok = await AppDialog.confirm(
+          'El campo "Prompt Style (Estilo / Género)" en Crear ya tiene contenido escrito.\n\n¿Deseas reemplazarlo con el prompt generado?',
+          {
+            title: 'Confirmar reemplazo en Crear',
+            type: 'warning',
+            icon: 'ph-warning-circle',
+            confirmText: 'Reemplazar',
+            cancelText: 'Mantener actual'
+          }
+        );
+        if (!ok) return false;
+      }
+    } else {
+      const willOverwriteLyrics = Boolean(existingLyrics && existingLyrics !== text);
+      const willOverwriteTitle = Boolean(titleText && existingTitle && existingTitle !== titleText);
+      if (willOverwriteLyrics || willOverwriteTitle) {
+        const fieldsDesc = willOverwriteLyrics && willOverwriteTitle
+          ? 'los campos "Título" y "Prompt Lyrics (Letra)"'
+          : (willOverwriteLyrics ? 'el campo "Prompt Lyrics (Letra)"' : 'el campo "Título"');
+        const ok = await AppDialog.confirm(
+          `En Crear ya hay contenido escrito en ${fieldsDesc}.\n\n¿Deseás reemplazarlo con la nueva composición?`,
+          {
+            title: 'Confirmar reemplazo en Crear',
+            type: 'warning',
+            icon: 'ph-warning-circle',
+            confirmText: 'Reemplazar',
+            cancelText: 'Mantener actual'
+          }
+        );
+        if (!ok) return false;
+      }
     }
 
     showView('crear');
@@ -18989,9 +18067,16 @@ window.RodrixPromptStudio = (function() {
       targetEl.style.opacity = '1';
       targetEl.value = text;
       targetEl.dispatchEvent(new Event('input', { bubbles: true }));
+      if (titleInputEl && titleText) {
+        titleInputEl.value = titleText.slice(0, 100);
+        titleInputEl.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      if (typeof updateCreateLyricsCharCount === 'function') {
+        updateCreateLyricsCharCount();
+      }
       try { targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (_) {}
       targetEl.focus();
-      showToast('Prompt Lyrics aplicado en Crear (no se consumen créditos hasta generar).', 'ok');
+      showToast(titleText ? 'Letra y título transferidos a Crear (sin iniciar generación).' : 'Letra transferida a Crear (sin iniciar generación).', 'ok');
       return true;
     }
 
@@ -19018,20 +18103,24 @@ window.RodrixPromptStudio = (function() {
   }
 
   function clearLyrics(silent = false) {
-    ['psLyricsDesc','psLyricsTheme','psLyricsWords','psLyricsEmotions','psLyricsMessage','psLyricsExtra','psLyricsOutput'].forEach(id => setVal(id, ''));
+    ['psLyricsDesc','psLyricsTheme','psLyricsWords','psLyricsEmotions','psLyricsMessage','psLyricsGenre','psLyricsExtra','psLyricsTitleOutput','psLyricsOutput'].forEach(id => setVal(id, ''));
     setVal('psLyricsLang', 'auto');
     setVal('psLyricsPerspective', 'auto');
     setVal('psLyricsDepth', 'balanced');
     setVal('psLyricsRhyme', 'natural');
     setVal('psLyricsStructure', '');
+    setVal('psLyricsDuration', '');
+    if ($('psLyricsKeepTitle')) $('psLyricsKeepTitle').checked = false;
     activeLyricsPresetId = '';
     lyricsVariation = 0;
+    lastLyricsMeta = null;
+    setLyricsError('');
     highlightPresetChip('psLyricsPresetsBar', '');
     updateCharCounter('lyrics');
     if ($('psLyricsEngineNote')) {
-      $('psLyricsEngineNote').innerHTML = '<i class="ph ph-info"></i> Motor Semántico Musical Local • Sin consumo de créditos UdioAPI';
+      $('psLyricsEngineNote').innerHTML = '<i class="ph ph-sparkle"></i> Compositor con IA Generativa • Sin consumo de créditos UdioAPI';
     }
-    if (!silent) showToast('Formulario de Prompt Lyrics limpiado.', 'info');
+    if (!silent) showToast('Compositor de letras limpiado.', 'info');
   }
 
   function clearStyle(silent = false) {
@@ -19065,6 +18154,9 @@ window.RodrixPromptStudio = (function() {
     if (sOut) sOut.addEventListener('input', () => updateCharCounter('style'));
     updateCharCounter('lyrics');
     updateCharCounter('style');
+    if (typeof updateCreateLyricsCharCount === 'function') {
+      updateCreateLyricsCharCount();
+    }
     ensurePresetsLoaded();
   }
 
@@ -19079,6 +18171,7 @@ window.RodrixPromptStudio = (function() {
     ensurePresetsLoaded,
     generateLyrics,
     generateStyle,
+    copyTitle,
     copyOutput,
     useInCreate,
     clearLyrics,
@@ -19089,6 +18182,8 @@ window.RodrixPromptStudio = (function() {
       stylePresetsCount: stylePresets.length,
       lyricsVariation,
       styleVariation,
+      isGeneratingLyrics,
+      lastLyricsMeta,
       lastStyleMeta
     })
   };

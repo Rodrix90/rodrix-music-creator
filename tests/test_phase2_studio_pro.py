@@ -83,22 +83,27 @@ class TestPhase2StudioPro(unittest.TestCase):
         self.assertIn("function onBpmSliderChange(", self.index_content)
         self.assertIn("function updateMusicalKey(", self.index_content)
 
-    # --- 3. SCREEN 2: MELODÍAS E HIMNOS ---
-    def test_piano_roll_canvas_and_hymn_explorer(self):
-        self.assertIn('id="pianoRollCard"', self.index_content)
-        self.assertIn('id="midiPianoRollCanvas"', self.index_content)
-        self.assertIn('id="hymnExplorerSection"', self.index_content)
-        self.assertIn("Sublime Gracia", self.index_content)
-        self.assertIn("Cuán Grande Es Él", self.index_content)
-        self.assertIn("Castillo Fuerte Es Nuestro Dios", self.index_content)
-        self.assertIn("Santo, Santo, Santo", self.index_content)
-        self.assertIn("function drawPianoRollDemo(", self.index_content)
-        self.assertIn("function loadCuratedHymn(", self.index_content)
-
-    def test_album_stitcher_section(self):
-        self.assertIn('id="albumStitcherSection"', self.index_content)
-        self.assertIn("Compilador de Álbum Continuo de 1 Hora", self.index_content)
-        self.assertIn("openAlbumStitcherModal(", self.index_content)
+    # --- 3. SCREEN 2: MELODÍAS MIDI & HIMNARIO (DISCONTINUADO EN HOTFIX 2.2.1) ---
+    def test_screen2_midi_and_hymnary_cleanly_discontinued(self):
+        """
+        Pruebas heredadas sustituidas (Hotfix 2.2.1):
+        - test_piano_roll_canvas_and_hymn_explorer
+        - test_album_stitcher_section
+        Verificaban elementos exclusivos de la herramienta discontinuada "Melodías MIDI & Himnario".
+        """
+        for retired_marker in (
+            'id="view-partituras"',
+            'id="nav-partituras"',
+            'id="bnav-partituras"',
+            'id="pianoRollCard"',
+            'id="midiPianoRollCanvas"',
+            'id="hymnExplorerSection"',
+            'id="albumStitcherSection"',
+            "function drawPianoRollDemo(",
+            "function loadCuratedHymn(",
+            "openAlbumStitcherModal(",
+        ):
+            self.assertNotIn(retired_marker, self.index_content)
 
     # --- 4. SCREEN 3: VOZ EN OFF ---
     def test_broadcast_vu_meter(self):
