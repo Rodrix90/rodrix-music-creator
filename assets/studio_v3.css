@@ -1238,3 +1238,56 @@
   border: 1px solid rgba(129, 140, 248, 0.32);
   color: #C7D2FE;
 }
+
+/* ==========================================================================
+   v3.2.0 — INTELLIGENT PRODUCTION (Calidad de Producción, Hi-Fi Optimize, EQ externo)
+   ========================================================================== */
+.prod-card {
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 12px;
+  padding: 11px 13px;
+  margin-bottom: 10px;
+}
+.prod-head, .prod-row {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; flex-wrap: wrap; margin-bottom: 6px;
+}
+.prod-select {
+  width: auto; min-width: 170px; max-width: 100%;
+  padding: 6px 9px; font-size: 12.5px; border-radius: 8px;
+}
+.prod-type { font-size: 11.5px; font-weight: 700; color: #6EE7B7; margin-bottom: 2px; }
+.prod-desc { font-size: 12px; color: #94A3B8; line-height: 1.45; }
+.prod-highlights { margin: 6px 0 8px 16px; padding: 0; font-size: 11.5px; color: #CBD5E1; line-height: 1.5; }
+.prod-toggle {
+  display: flex; gap: 9px; align-items: flex-start; font-size: 11.8px;
+  color: #CBD5E1; line-height: 1.45; cursor: pointer; margin: 7px 0 0;
+}
+.prod-toggle input[type="checkbox"] { margin-top: 3px; flex: 0 0 auto; width: auto; }
+.prod-note { font-size: 11px; color: #94A3B8; margin-top: 6px; line-height: 1.45; }
+.prod-note i { color: #FBBF24; }
+.prod-status { font-size: 12px; color: #94A3B8; }
+.prod-result { margin-top: 12px; padding-top: 10px; border-top: 1px solid rgba(148, 163, 184, 0.18); }
+.prod-result-msg { font-size: 12.5px; color: #D1FAE5; font-weight: 600; }
+.prod-table { width: 100%; border-collapse: collapse; font-size: 11.8px; margin: 8px 0; }
+.prod-table th, .prod-table td { text-align: left; padding: 4px 8px; border-bottom: 1px solid rgba(148, 163, 184, 0.14); color: #CBD5E1; }
+.prod-table th { color: #94A3B8; font-weight: 700; font-size: 11px; }
+.prod-ab { display: flex; gap: 7px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+.prod-ab-label { font-size: 11.5px; color: #94A3B8; }
+.prod-pill {
+  background: rgba(30, 41, 59, 0.8); color: #CBD5E1;
+  border: 1px solid rgba(148, 163, 184, 0.3); border-radius: 999px;
+  padding: 4px 11px; font-size: 11.5px; cursor: pointer; font-family: inherit;
+}
+.prod-pill.active { background: rgba(16, 185, 129, 0.18); border-color: rgba(52, 211, 153, 0.6); color: #A7F3D0; }
+.prod-pill[disabled] { opacity: 0.4; cursor: not-allowed; }
+.prod-tech-badge {
+  display: none; align-items: center; margin: 2px 0 6px;
+  font-size: 10.5px; letter-spacing: 0.02em; color: #94A3B8;
+  background: rgba(30, 41, 59, 0.7); border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 999px; padding: 2px 10px; width: fit-content; max-width: 100%;
+}
+@media (max-width: 720px) {
+  .prod-select { width: 100%; }
+}

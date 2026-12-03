@@ -82,7 +82,7 @@ public class MainActivity extends AppCompatActivity {
     private final AtomicLong uiPushSeq = new AtomicLong(1L);
     private boolean isActivityForeground = false;
 
-    // Cache del último Bundle extendido recibido desde RodrixPlaybackService
+    // Cache del Ãºltimo Bundle extendido recibido desde RodrixPlaybackService
     private volatile Bundle lastExtendedState = Bundle.EMPTY;
 
     private interface ControllerAction {
@@ -385,7 +385,17 @@ public class MainActivity extends AppCompatActivity {
             obj.put("lastHttpStatus", ext.getInt(RodrixPlaybackService.KEY_LAST_HTTP_STATUS, 0));
             obj.put("pauseReason", ext.getString(RodrixPlaybackService.KEY_PAUSE_REASON, "NONE"));
             obj.put("connectivityType", ext.getString(RodrixPlaybackService.KEY_CONNECTIVITY_TYPE, "UNKNOWN"));
-
+            obj.put("audioSessionId", ext.getInt(RodrixPlaybackService.KEY_AUDIO_SESSION_ID, 0));
+            obj.put("audioEffectState", ext.getString(RodrixPlaybackService.KEY_AUDIO_EFFECT_STATE, "WAITING_VALID_SESSION"));
+            obj.put("externalEqCompat", ext.getBoolean(RodrixPlaybackService.KEY_EXTERNAL_EQ_COMPAT, true));
+            obj.put("directAudioMode", ext.getBoolean(RodrixPlaybackService.KEY_DIRECT_AUDIO_MODE, false));
+            obj.put("audioOffloadMode", ext.getString(RodrixPlaybackService.KEY_AUDIO_OFFLOAD_MODE, "UNKNOWN"));
+            obj.put("outputRoute", ext.getString(RodrixPlaybackService.KEY_OUTPUT_ROUTE, "UNKNOWN"));
+            obj.put("openBroadcasts", ext.getInt(RodrixPlaybackService.KEY_OPEN_BROADCASTS, 0));
+            obj.put("closeBroadcasts", ext.getInt(RodrixPlaybackService.KEY_CLOSE_BROADCASTS, 0));
+            obj.put("decodedCodec", ext.getString(RodrixPlaybackService.KEY_DECODED_CODEC, ""));
+            obj.put("sampleRateHz", ext.getInt(RodrixPlaybackService.KEY_SAMPLE_RATE_HZ, 0));
+            obj.put("channelCount", ext.getInt(RodrixPlaybackService.KEY_CHANNEL_COUNT, 0));
             if (controller == null || !controller.isConnected()) {
                 obj.put("status", controllerConnectionFailed ? "error" : "idle");
                 obj.put("trackId", JSONObject.NULL);
@@ -482,7 +492,7 @@ public class MainActivity extends AppCompatActivity {
         settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
 
-        // User-Agent estándar para evitar el bloqueo "disallowed_useragent" de Google OAuth
+        // User-Agent estÃ¡ndar para evitar el bloqueo "disallowed_useragent" de Google OAuth
         String customUA = "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36";
         settings.setUserAgentString(customUA);
 
@@ -525,7 +535,7 @@ public class MainActivity extends AppCompatActivity {
                 currentTrustedWebUrl = url != null ? url : "";
                 swipeRefreshLayout.setRefreshing(false);
                 progressBar.setVisibility(View.GONE);
-                // Garantizar que las cookies de sesión OAuth queden sincronizadas en disco para ExoPlayer
+                // Garantizar que las cookies de sesiÃ³n OAuth queden sincronizadas en disco para ExoPlayer
                 try {
                     CookieManager.getInstance().flush();
                 } catch (Throwable ignored) {
@@ -561,10 +571,10 @@ public class MainActivity extends AppCompatActivity {
                 intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, false);
 
                 try {
-                    fileChooserLauncher.launch(Intent.createChooser(intent, "Selecciona tu audio o grabación"));
+                    fileChooserLauncher.launch(Intent.createChooser(intent, "Selecciona tu audio o grabaciÃ³n"));
                 } catch (ActivityNotFoundException e) {
                     MainActivity.this.filePathCallback = null;
-                    Toast.makeText(MainActivity.this, "No se encontró explorador de archivos.", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(MainActivity.this, "No se encontrÃ³ explorador de archivos.", Toast.LENGTH_SHORT).show();
                     return false;
                 }
                 return true;
@@ -630,7 +640,7 @@ public class MainActivity extends AppCompatActivity {
 
     /**
      * Puente bidireccional seguro entre GlobalAudioController (WebView) y RodrixPlaybackService (ExoPlayer Media3).
-     * Garantiza una única fuente de audio nativa y reproducción autónoma en segundo plano.
+     * Garantiza una Ãºnica fuente de audio nativa y reproducciÃ³n autÃ³noma en segundo plano.
      */
     public class NativeMediaBridge {
         @JavascriptInterface
@@ -675,7 +685,7 @@ public class MainActivity extends AppCompatActivity {
                 boolean shuffle = root.optBoolean("shuffle", false);
                 float volume = (float) Math.max(0.0, Math.min(1.0, root.optDouble("volume", 0.9)));
 
-                // Promover explícitamente el servicio a Foreground desde interacción legítima del usuario
+                // Promover explÃ­citamente el servicio a Foreground desde interacciÃ³n legÃ­tima del usuario
                 runOnUiThread(MainActivity.this::ensureServiceStartedForPlayback);
 
                 runWithController(controller -> {
@@ -858,6 +868,37 @@ public class MainActivity extends AppCompatActivity {
         }
 
         @JavascriptInterface
+        public void setExternalEqCompatibility(boolean enabled) {
+            if (!verifyBridgeCallerOrigin()) return;
+            sendAudioPrefs(enabled, null);
+        }
+
+        @JavascriptInterface
+        public void setDirectAudioMode(boolean enabled) {
+            if (!verifyBridgeCallerOrigin()) return;
+            sendAudioPrefs(null, enabled);
+        }
+
+        @JavascriptInterface
+        public String getAudioDiagnosticsJson() {
+            if (!verifyBridgeCallerOrigin()) return "{}";
+            return RodrixPlaybackDiagnostics.getInstance().buildDiagnosticsJson().toString();
+        }
+
+        private void sendAudioPrefs(@Nullable Boolean eq, @Nullable Boolean direct) {
+            runWithController(controller -> {
+                Bundle args = new Bundle();
+                if (eq != null) args.putBoolean(RodrixPlaybackService.EXTRA_EXTERNAL_EQ_COMPAT, eq);
+                if (direct != null) args.putBoolean(RodrixPlaybackService.EXTRA_DIRECT_AUDIO_MODE, direct);
+                controller.sendCustomCommand(
+                        new SessionCommand(RodrixPlaybackService.ACTION_SET_AUDIO_PREFS, Bundle.EMPTY),
+                        args
+                );
+                refreshExtendedStateFromService();
+                pushNativeStateToWeb();
+            });
+        }
+        @JavascriptInterface
         public String getDiagnosticsReport() {
             if (!verifyBridgeCallerOrigin()) return "";
             return RodrixPlaybackDiagnostics.getInstance().buildExportableReport();
@@ -886,11 +927,11 @@ public class MainActivity extends AppCompatActivity {
                     share.putExtra(Intent.EXTRA_SUBJECT, "Rodrix Playback Diagnostics v" + RodrixPlaybackDiagnostics.APK_VERSION_NAME);
                     share.putExtra(Intent.EXTRA_STREAM, uri);
                     share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                    Intent chooser = Intent.createChooser(share, "Exportar diagnóstico de reproducción");
+                    Intent chooser = Intent.createChooser(share, "Exportar diagnÃ³stico de reproducciÃ³n");
                     chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                     startActivity(chooser);
                 } catch (Exception e) {
-                    runOnUiThread(() -> Toast.makeText(MainActivity.this, "No se pudo exportar diagnóstico.", Toast.LENGTH_SHORT).show());
+                    runOnUiThread(() -> Toast.makeText(MainActivity.this, "No se pudo exportar diagnÃ³stico.", Toast.LENGTH_SHORT).show());
                 }
             }).start();
         }

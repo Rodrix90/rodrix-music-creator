@@ -362,8 +362,8 @@ class TestRodrixMultiEngineAndScrollV310(unittest.TestCase):
 
                 # Versión 3.1.0 y bloque multi_engine en /api/health
                 rv = client.get("/api/version")
-                self.assertEqual(rv.json()["web_version"], "3.1.0")
-                self.assertEqual(rv.json()["apk_version"], "2.1.0")
+                self.assertEqual(rv.json()["web_version"], '3.3.0')
+                self.assertEqual(rv.json()["apk_version"], '2.3.0')
                 rh = client.get("/api/health")
                 self.assertTrue(rh.json()["multi_engine"]["enabled"])
                 self.assertEqual(rh.json()["multi_engine"]["default_engine"], "udio_suno_v6")

@@ -744,6 +744,42 @@ class StudioStore:
                     );
                     CREATE INDEX IF NOT EXISTS idx_studio_eng_ratings_comp
                         ON studio_engine_ratings(comparison_id, owner_email);
+
+                    CREATE TABLE IF NOT EXISTS studio_production_preferences (
+                        owner_email TEXT PRIMARY KEY,
+                        default_profile TEXT NOT NULL DEFAULT 'hifi_natural',
+                        auto_optimize INTEGER NOT NULL DEFAULT 1,
+                        playback_mode TEXT NOT NULL DEFAULT 'auto',
+                        direct_audio_mode INTEGER NOT NULL DEFAULT 0,
+                        external_eq_compat INTEGER NOT NULL DEFAULT 1,
+                        updated_at TEXT NOT NULL
+                    );
+
+                    CREATE TABLE IF NOT EXISTS studio_adaptive_runs (
+                        run_id TEXT PRIMARY KEY,
+                        owner_email TEXT NOT NULL,
+                        track_id TEXT NOT NULL,
+                        original_asset_id TEXT NOT NULL DEFAULT '',
+                        optimized_asset_id TEXT NOT NULL DEFAULT '',
+                        production_profile TEXT NOT NULL DEFAULT 'hifi_natural',
+                        directives_sent TEXT NOT NULL DEFAULT '',
+                        engine_requested TEXT NOT NULL DEFAULT '',
+                        engine_reported TEXT NOT NULL DEFAULT '',
+                        algorithm_version TEXT NOT NULL DEFAULT 'rodrix_adaptive_v1.0',
+                        decision TEXT NOT NULL DEFAULT 'keep_original',
+                        recommended_version TEXT NOT NULL DEFAULT 'original',
+                        user_preferred_version TEXT NOT NULL DEFAULT 'recommended',
+                        status_message TEXT NOT NULL DEFAULT '',
+                        before_json TEXT NOT NULL DEFAULT '{}',
+                        after_json TEXT NOT NULL DEFAULT '{}',
+                        corrections_json TEXT NOT NULL DEFAULT '[]',
+                        validation_json TEXT NOT NULL DEFAULT '{}',
+                        output_sha256 TEXT NOT NULL DEFAULT '',
+                        created_at TEXT NOT NULL,
+                        updated_at TEXT NOT NULL
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_studio_adaptive_track
+                        ON studio_adaptive_runs(owner_email, track_id, updated_at DESC);
                     """
                 )
                 now = _now_iso()
@@ -2143,6 +2179,169 @@ class StudioStore:
         return True
 
     # ------------------------------------------------------------------
+    # 7C. PREFERENCIAS DE PRODUCCIÓN INTELIGENTE Y ADAPTIVE MASTERING
+    # ------------------------------------------------------------------
+    def get_production_preferences(self, owner_email: str) -> Dict[str, Any]:
+        owner = _norm_email(owner_email)
+        with self._read_conn() as conn:
+            row = conn.execute(
+                "SELECT * FROM studio_production_preferences WHERE owner_email=?",
+                (owner,),
+            ).fetchone()
+        if not row:
+            return {
+                "owner_email": owner,
+                "default_profile": "hifi_natural",
+                "auto_optimize": True,
+                "playback_mode": "auto",
+                "direct_audio_mode": False,
+                "external_eq_compat": True,
+                "updated_at": "",
+            }
+        return {
+            "owner_email": row["owner_email"],
+            "default_profile": row["default_profile"] or "hifi_natural",
+            "auto_optimize": bool(row["auto_optimize"]),
+            "playback_mode": row["playback_mode"] or "auto",
+            "direct_audio_mode": bool(row["direct_audio_mode"]),
+            "external_eq_compat": bool(row["external_eq_compat"]),
+            "updated_at": row["updated_at"],
+        }
+
+    def save_production_preferences(self, owner_email: str, updates: Dict[str, Any]) -> Dict[str, Any]:
+        owner = _norm_email(owner_email)
+        cur = self.get_production_preferences(owner)
+        allowed_profiles = {"standard", "hifi_natural", "studio_reference", "audiophile_premium", "vintage_analog"}
+        allowed_modes = {"auto", "original", "best_hifi", "streaming"}
+
+        def_prof = str(updates.get("default_profile", cur["default_profile"])).strip().lower()
+        if def_prof not in allowed_profiles:
+            def_prof = cur["default_profile"]
+        auto_opt = bool(updates["auto_optimize"]) if "auto_optimize" in updates else cur["auto_optimize"]
+        pb_mode = str(updates.get("playback_mode", cur["playback_mode"])).strip().lower()
+        if pb_mode not in allowed_modes:
+            pb_mode = cur["playback_mode"]
+        direct_audio = bool(updates["direct_audio_mode"]) if "direct_audio_mode" in updates else cur["direct_audio_mode"]
+        ext_eq = bool(updates["external_eq_compat"]) if "external_eq_compat" in updates else cur["external_eq_compat"]
+        now = _now_iso()
+
+        with self._tx() as conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO studio_production_preferences (
+                    owner_email, default_profile, auto_optimize, playback_mode,
+                    direct_audio_mode, external_eq_compat, updated_at
+                ) VALUES (?,?,?,?,?,?,?)
+                """,
+                (owner, def_prof, 1 if auto_opt else 0, pb_mode, 1 if direct_audio else 0, 1 if ext_eq else 0, now),
+            )
+            self._bump_revision(conn)
+        return self.get_production_preferences(owner)
+
+    def _row_to_adaptive_run(self, r: sqlite3.Row) -> Dict[str, Any]:
+        return {
+            "run_id": r["run_id"],
+            "owner_email": r["owner_email"],
+            "track_id": r["track_id"],
+            "original_asset_id": r["original_asset_id"],
+            "optimized_asset_id": r["optimized_asset_id"],
+            "production_profile": r["production_profile"],
+            "directives_sent": r["directives_sent"],
+            "engine_requested": r["engine_requested"],
+            "engine_reported": r["engine_reported"],
+            "algorithm_version": r["algorithm_version"],
+            "decision": r["decision"],
+            "recommended_version": r["recommended_version"],
+            "user_preferred_version": r["user_preferred_version"],
+            "status_message": r["status_message"],
+            "before_analysis": _safe_json_loads(r["before_json"], {}),
+            "after_analysis": _safe_json_loads(r["after_json"], {}),
+            "corrections": _safe_json_loads(r["corrections_json"], []),
+            "validation": _safe_json_loads(r["validation_json"], {}),
+            "output_sha256": r["output_sha256"],
+            "created_at": r["created_at"],
+            "updated_at": r["updated_at"],
+        }
+
+    def save_adaptive_run(self, owner_email: str, data: Dict[str, Any]) -> Dict[str, Any]:
+        owner = _norm_email(owner_email)
+        rid = str(data.get("run_id") or f"adp_{uuid.uuid4().hex[:14]}")
+        now = _now_iso()
+        with self._tx() as conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO studio_adaptive_runs (
+                    run_id, owner_email, track_id, original_asset_id, optimized_asset_id,
+                    production_profile, directives_sent, engine_requested, engine_reported,
+                    algorithm_version, decision, recommended_version, user_preferred_version,
+                    status_message, before_json, after_json, corrections_json, validation_json,
+                    output_sha256, created_at, updated_at
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                """,
+                (
+                    rid,
+                    owner,
+                    str(data.get("track_id") or ""),
+                    str(data.get("original_asset_id") or ""),
+                    str(data.get("optimized_asset_id") or ""),
+                    str(data.get("production_profile") or "hifi_natural"),
+                    str(data.get("directives_sent") or "")[:1500],
+                    str(data.get("engine_requested") or ""),
+                    str(data.get("engine_reported") or ""),
+                    str(data.get("algorithm_version") or "rodrix_adaptive_v1.0"),
+                    str(data.get("decision") or "keep_original"),
+                    str(data.get("recommended_version") or "original"),
+                    str(data.get("user_preferred_version") or "recommended"),
+                    str(data.get("status_message") or "")[:400],
+                    _safe_json_dumps(data.get("before_analysis") or {}),
+                    _safe_json_dumps(data.get("after_analysis") or {}),
+                    _safe_json_dumps(data.get("corrections") or []),
+                    _safe_json_dumps(data.get("validation") or {}),
+                    str(data.get("output_sha256") or ""),
+                    str(data.get("created_at") or now),
+                    now,
+                ),
+            )
+            self._bump_revision(conn)
+            row = conn.execute("SELECT * FROM studio_adaptive_runs WHERE run_id=?", (rid,)).fetchone()
+        return self._row_to_adaptive_run(row)
+
+    def get_latest_adaptive_run(self, owner_email: str, track_id: str) -> Optional[Dict[str, Any]]:
+        owner = _norm_email(owner_email)
+        with self._read_conn() as conn:
+            row = conn.execute(
+                "SELECT * FROM studio_adaptive_runs WHERE owner_email=? AND track_id=? ORDER BY updated_at DESC LIMIT 1",
+                (owner, str(track_id)),
+            ).fetchone()
+        return self._row_to_adaptive_run(row) if row else None
+
+    def set_track_preferred_version(self, owner_email: str, track_id: str, preference: str) -> Optional[Dict[str, Any]]:
+        owner = _norm_email(owner_email)
+        pref = str(preference or "recommended").strip().lower()
+        if pref not in ("recommended", "original", "optimized"):
+            raise ValueError("Preferencia inválida (use recommended, original u optimized).")
+        latest = self.get_latest_adaptive_run(owner, track_id)
+        now = _now_iso()
+        if not latest:
+            return self.save_adaptive_run(
+                owner,
+                {
+                    "track_id": str(track_id),
+                    "decision": "keep_original",
+                    "recommended_version": "original",
+                    "user_preferred_version": pref,
+                    "status_message": "Preferencia de reproducción guardada.",
+                },
+            )
+        with self._tx() as conn:
+            conn.execute(
+                "UPDATE studio_adaptive_runs SET user_preferred_version=?, updated_at=? WHERE run_id=? AND owner_email=?",
+                (pref, now, latest["run_id"], owner),
+            )
+            self._bump_revision(conn)
+        return self.get_latest_adaptive_run(owner, track_id)
+
+    # ------------------------------------------------------------------
     # 8. CLOUD SNAPSHOT & ANTI-STALE MERGE PARA GOOGLE DRIVE
     # ------------------------------------------------------------------
     def export_cloud_snapshot(self) -> Dict[str, Any]:
@@ -2160,6 +2359,8 @@ class StudioStore:
                 "studio_discography_editions",
                 "studio_engine_comparisons",
                 "studio_engine_ratings",
+                "studio_production_preferences",
+                "studio_adaptive_runs",
                 "studio_tombstones",
             ):
                 tables[tbl] = [dict(r) for r in conn.execute(f"SELECT * FROM {tbl}").fetchall()]
@@ -2187,6 +2388,8 @@ class StudioStore:
             "studio_discography_editions": "edition_id",
             "studio_engine_comparisons": "comparison_id",
             "studio_engine_ratings": "rating_id",
+            "studio_production_preferences": "owner_email",
+            "studio_adaptive_runs": "run_id",
             "studio_tombstones": "entity_key",
         }
         tomb_prefix_map = {
@@ -2223,6 +2426,8 @@ class StudioStore:
                 "studio_discography_editions",
                 "studio_engine_comparisons",
                 "studio_engine_ratings",
+                "studio_production_preferences",
+                "studio_adaptive_runs",
             ):
                 pk = pk_map[tbl]
                 valid_cols = [r["name"] for r in conn.execute(f"PRAGMA table_info({tbl})").fetchall()]

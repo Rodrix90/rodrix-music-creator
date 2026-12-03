@@ -33,8 +33,10 @@ from starlette.background import BackgroundTask
 
 import album_export_engine as alb_exp
 import hifi_audio_engine as hifi
+import intelligent_production_engine as iprod
 import multi_engine_registry as mengine
 import studio_store
+import rodrix_adaptive_persistence as adaptive_persistence
 
 MAX_AUDIO_UPLOAD_BYTES = 85 * 1024 * 1024  # 85 MB seguro en Render
 
@@ -54,6 +56,42 @@ def _safe_id(raw: str, max_len: int = 64) -> str:
 
 def _user_slug(email: str) -> str:
     return alb_exp.sanitize_filename(email.replace("@", "_at_"), "usuario", 48)
+
+
+async def backup_audio_asset_to_drive(store, owner_email, asset, subfolder, gdrive_get_token_fn, gdrive_folder_id, schedule_studio_drive_sync_fn):
+    if os.environ.get("RODRIX_DISABLE_GDRIVE_NETWORK"):
+        return
+    lp = str(asset.get("local_path") or "")
+    if not lp or not os.path.exists(lp) or asset.get("drive_file_id"):
+        return
+    try:
+        token = await gdrive_get_token_fn()
+        if not token or not gdrive_folder_id:
+            return
+        folder_parts = ["Usuarios", _user_slug(owner_email), "Canciones", str(asset["track_id"]), subfolder]
+        target_folder_id = await alb_exp.gdrive_ensure_folder_path(gdrive_folder_id, folder_parts, token)
+        ext = asset.get("format") or "wav"
+        mime = {"wav": "audio/wav", "flac": "audio/flac", "mp3": "audio/mpeg"}.get(ext, "application/octet-stream")
+        res = await alb_exp.gdrive_resumable_upload_file(
+            lp,
+            f"{asset['asset_id']}.{ext}",
+            mime,
+            target_folder_id,
+            token,
+        )
+        if res and res.get("file_id"):
+            store.upsert_audio_asset(
+                owner_email,
+                {
+                    "asset_id": asset["asset_id"],
+                    "track_id": asset["track_id"],
+                    "drive_file_id": res["file_id"],
+                    "drive_folder_path": "/".join(folder_parts),
+                },
+            )
+            schedule_studio_drive_sync_fn(False, "asset_drive_backup")
+    except Exception as e:
+        print(f"[STUDIO DRIVE] Aviso respaldando activo {asset.get('asset_id')}: {e}")
 
 
 def create_studio_router(
@@ -119,6 +157,31 @@ def create_studio_router(
         return ""
 
     async def _ensure_asset_local_path(owner_email: str, asset: Dict[str, Any]) -> str:
+        # New verified assets must never serve bytes with a different digest.
+        if asset.get("sha256"):
+            import rodrix_streaming_assets as streaming
+            if await streaming.matches(asset.get("local_path"), asset["sha256"]):
+                return asset["local_path"]
+            async def download_verified(fid, partial):
+                if os.environ.get("RODRIX_DISABLE_GDRIVE_NETWORK"):
+                    return False
+                token = await gdrive_get_token_fn()
+                return bool(token and await alb_exp.gdrive_stream_download_to_file(fid, partial, token))
+            try:
+                import hashlib
+                directory = os.path.join(hifi.STUDIO_ASSETS_DIR, "recovered", hashlib.sha256(owner_email.encode()).hexdigest())
+                recovered = await streaming.recover_verified(asset, directory, download_verified)
+                if recovered:
+                    store.upsert_audio_asset(owner_email, {"asset_id": asset["asset_id"], "track_id": asset["track_id"], "local_path": recovered})
+                    return recovered
+                if asset.get("role") == "original":
+                    tr = _find_authorized_track(owner_email, asset["track_id"])
+                    candidate = await _ensure_local_track_audio(owner_email, tr)
+                    if await streaming.matches(candidate, asset["sha256"]):
+                        return candidate
+            except Exception:
+                pass
+            return ""
         lp = str(asset.get("local_path") or "")
         if lp and os.path.exists(lp) and os.path.getsize(lp) > 64:
             return lp
@@ -129,10 +192,28 @@ def create_studio_router(
             if token:
                 ext = asset.get("format") or "mp3"
                 dest = os.path.join(hifi.STUDIO_ASSETS_DIR, _user_slug(owner_email), asset["track_id"], f"{asset['asset_id']}.{ext}")
-                ok = await alb_exp.gdrive_stream_download_to_file(fid, dest, token)
-                if ok and os.path.exists(dest):
-                    store.upsert_audio_asset(owner_email, {"asset_id": asset["asset_id"], "track_id": asset["track_id"], "local_path": dest})
-                    return dest
+                os.makedirs(os.path.dirname(dest), exist_ok=True)
+                partial = dest + "." + uuid.uuid4().hex + ".part"
+                try:
+                    ok = await alb_exp.gdrive_stream_download_to_file(fid, partial, token)
+                    if ok and os.path.isfile(partial):
+                        if asset.get("sha256") and await asyncio.to_thread(hifi.compute_file_sha256, partial) != asset["sha256"]:
+                            raise ValueError("El audio recuperado no coincide con su SHA-256")
+                        await asyncio.to_thread(hifi.probe_audio_metadata, partial)
+                        if os.path.exists(dest):
+                            if await asyncio.to_thread(hifi.compute_file_sha256, dest) != await asyncio.to_thread(hifi.compute_file_sha256, partial):
+                                raise ValueError("Se preservó un archivo local diferente al respaldo")
+                        else:
+                            try:
+                                os.link(partial, dest)
+                            except FileExistsError:
+                                if await asyncio.to_thread(hifi.compute_file_sha256, dest) != await asyncio.to_thread(hifi.compute_file_sha256, partial):
+                                    raise ValueError("Se preservó un archivo local diferente al respaldo")
+                        store.upsert_audio_asset(owner_email, {"asset_id": asset["asset_id"], "track_id": asset["track_id"], "local_path": dest})
+                        return dest
+                finally:
+                    if os.path.exists(partial):
+                        os.remove(partial)
         # Fallback: archivo principal de la pista si es el activo original
         if asset.get("role") == "original":
             try:
@@ -143,39 +224,7 @@ def create_studio_router(
         return ""
 
     async def _backup_asset_to_drive_async(owner_email: str, asset: Dict[str, Any], subfolder: str) -> None:
-        if os.environ.get("RODRIX_DISABLE_GDRIVE_NETWORK"):
-            return
-        lp = str(asset.get("local_path") or "")
-        if not lp or not os.path.exists(lp) or asset.get("drive_file_id"):
-            return
-        try:
-            token = await gdrive_get_token_fn()
-            if not token or not gdrive_folder_id:
-                return
-            folder_parts = ["Usuarios", _user_slug(owner_email), "Canciones", str(asset["track_id"]), subfolder]
-            target_folder_id = await alb_exp.gdrive_ensure_folder_path(gdrive_folder_id, folder_parts, token)
-            ext = asset.get("format") or "wav"
-            mime = {"wav": "audio/wav", "flac": "audio/flac", "mp3": "audio/mpeg"}.get(ext, "application/octet-stream")
-            res = await alb_exp.gdrive_resumable_upload_file(
-                lp,
-                f"{asset['asset_id']}.{ext}",
-                mime,
-                target_folder_id,
-                token,
-            )
-            if res and res.get("file_id"):
-                store.upsert_audio_asset(
-                    owner_email,
-                    {
-                        "asset_id": asset["asset_id"],
-                        "track_id": asset["track_id"],
-                        "drive_file_id": res["file_id"],
-                        "drive_folder_path": "/".join(folder_parts),
-                    },
-                )
-                schedule_studio_drive_sync_fn(False, "asset_drive_backup")
-        except Exception as e:
-            print(f"[STUDIO DRIVE] Aviso respaldando activo {asset.get('asset_id')}: {e}")
+        await backup_audio_asset_to_drive(store, owner_email, asset, subfolder, gdrive_get_token_fn, gdrive_folder_id, schedule_studio_drive_sync_fn)
 
     async def _backup_cover_to_drive_async(owner_email: str, album_id: str, local_path: str, filename: str, field_name: str = "cover_drive_id") -> None:
         if os.environ.get("RODRIX_DISABLE_GDRIVE_NETWORK") or not local_path or not os.path.exists(local_path):
@@ -196,7 +245,7 @@ def create_studio_router(
     async def _ensure_original_asset_registered(owner_email: str, track: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         tid = str(track["id"])
         existing = store.list_audio_assets(owner_email, tid)
-        orig = next((a for a in existing if a["role"] == "original"), None)
+        orig = next((a for a in existing if a["role"] == "original" and a.get("sha256")), None) or next((a for a in existing if a["role"] == "original"), None)
         if orig:
             return orig
         local_path = await _ensure_local_track_audio(owner_email, track)
@@ -349,7 +398,7 @@ def create_studio_router(
             content={
                 "product": "RODRIX MUSIC STUDIO",
                 "subtitle": "Create · Produce · Master · Listen",
-                "version": "3.1.0",
+                "version": "3.2.0",
                 "stats": {
                     "total_tracks": len(lib),
                     "favorites_count": fav_count,
@@ -442,6 +491,7 @@ def create_studio_router(
         wav_elig = hifi.check_track_wav_eligibility(track, bool(udio_api_key_getter()))
         has_provider_wav = any(a["provenance_category"] in ("provider_wav", "verified_lossless_original") for a in assets)
         enr_track = mengine.enrich_track_engine_metadata(track)
+        latest_adaptive = store.get_latest_adaptive_run(email, track["id"])
 
         return JSONResponse(
             content={
@@ -465,7 +515,10 @@ def create_studio_router(
                     "credits_consumed": enr_track.get("credits_consumed"),
                     "generated_at": enr_track.get("generated_at") or enr_track.get("created_at") or "",
                     "style": enr_track.get("style") or "",
+                    "production_profile": track.get("production_profile") or (latest_adaptive or {}).get("production_profile") or "standard",
                 },
+                "adaptive_run": latest_adaptive,
+                "production_profiles": iprod.list_production_profiles(),
                 "assets": [
                     {
                         **a,
@@ -2285,5 +2338,128 @@ def create_studio_router(
             raise HTTPException(status_code=404, detail="Comparación no encontrada.")
         schedule_studio_drive_sync_fn(False, "comparison_deleted")
         return {"ok": True}
+
+    # =========================================================================
+    # 6. RODRIX INTELLIGENT HI-FI PRODUCTION & ADAPTIVE MASTERING (v3.2.0)
+    # =========================================================================
+
+    @router.get("/api/production/profiles")
+    async def api_production_profiles(current_user: Any = Depends(get_current_user_dep)):
+        email = _extract_email(current_user)
+        prefs = store.get_production_preferences(email)
+        return JSONResponse(
+            content={
+                "ok": True,
+                "default_profile": iprod.DEFAULT_PRODUCTION_PROFILE,
+                "profiles": iprod.list_production_profiles(),
+                "preferences": prefs,
+                "algorithm_version": iprod.ADAPTIVE_ALGORITHM_VERSION,
+            },
+            headers={"Cache-Control": "no-store, no-cache, must-revalidate"},
+        )
+
+    @router.put("/api/production/preferences")
+    async def api_save_production_preferences(
+        payload: Dict[str, Any] = Body(...),
+        current_user: Any = Depends(get_current_user_dep),
+    ):
+        email = _extract_email(current_user)
+        prefs = store.save_production_preferences(email, payload or {})
+        schedule_studio_drive_sync_fn(False, "production_prefs_updated")
+        return JSONResponse(
+            content={"ok": True, "preferences": prefs},
+            headers={"Cache-Control": "no-store, no-cache, must-revalidate"},
+        )
+
+    @router.post("/api/production/preview-directives")
+    async def api_preview_production_directives(
+        payload: Dict[str, Any] = Body(...),
+        current_user: Any = Depends(get_current_user_dep),
+    ):
+        _ = _extract_email(current_user)
+        res = iprod.build_production_directives_for_style(
+            profile_id=str(payload.get("profile_id") or iprod.DEFAULT_PRODUCTION_PROFILE),
+            style_text=str(payload.get("style") or ""),
+            is_instrumental=bool(payload.get("is_instrumental", False)),
+            engine_id=str(payload.get("engine_id") or "udio_suno_v6"),
+            available_char_budget=int(payload.get("available_char_budget") or 240),
+        )
+        return {"ok": True, "directives": res}
+
+    @router.post("/api/hifi/tracks/{track_id}/optimize")
+    async def api_hifi_optimize_existing_track(
+        track_id: str,
+        payload: Dict[str, Any] = Body(default={}),
+        current_user: Any = Depends(get_current_user_dep),
+    ):
+        """
+        Analiza y aplica optimización sonora adaptativa sobre cualquier canción existente
+        sin volver a generarla y sin consumir créditos musicales (0 créditos UdioAPI).
+        Siempre parte del original inmutable (nunca encadena masters acumulativos).
+        """
+        email = _extract_email(current_user)
+        tid = _safe_id(track_id)
+        track = _find_authorized_track(email, tid)
+        profile_id = str((payload or {}).get("profile_id") or iprod.DEFAULT_PRODUCTION_PROFILE).strip().lower()
+        force_bypass = bool((payload or {}).get("force_bypass", False))
+        out_fmt = str((payload or {}).get("output_format") or "wav").strip().lower()
+
+        existing_original = await _ensure_original_asset_registered(email, track)
+        local_path = await _ensure_asset_local_path(email, existing_original) if existing_original else ""
+        if not local_path:
+            raise HTTPException(status_code=404, detail="Archivo de audio original no disponible localmente para análisis.")
+        orig_asset = await adaptive_persistence.register_original(store, email, track, local_path)
+
+        genre_family = iprod.detect_genre_family(str(track.get("style") or track.get("title") or ""))
+        out_dir = os.path.join("studio_assets", _user_slug(email), "adaptive", tid)
+        result = await iprod.run_adaptive_mastering(
+            orig_asset["local_path"],
+            out_dir,
+            profile_id=profile_id,
+            genre_family=genre_family,
+            output_format=out_fmt,
+            force_bypass=force_bypass,
+        )
+
+        enr_track = mengine.enrich_track_engine_metadata(track)
+        saved_run, optimized_asset = await adaptive_persistence.persist_adaptive_result(
+            store, email, enr_track, orig_asset, result, profile_id,
+            iprod.get_production_profile(profile_id)["name"], str(track.get("production_directives") or ""),
+        )
+        if optimized_asset:
+            await _backup_asset_to_drive_async(email, optimized_asset, "Masters")
+            optimized_asset = store.get_audio_asset(email, optimized_asset["asset_id"])
+        schedule_studio_drive_sync_fn(False, "adaptive_optimize_completed")
+        return {
+            "ok": True,
+            "run": saved_run,
+            "optimized_asset": optimized_asset,
+            "original_asset_id": orig_asset["asset_id"],
+        }
+
+    @router.get("/api/hifi/tracks/{track_id}/adaptive-status")
+    async def api_hifi_adaptive_status(track_id: str, current_user: Any = Depends(get_current_user_dep)):
+        email = _extract_email(current_user)
+        tid = _safe_id(track_id)
+        _find_authorized_track(email, tid)
+        run = store.get_latest_adaptive_run(email, tid)
+        return {"ok": True, "run": run}
+
+    @router.put("/api/hifi/tracks/{track_id}/preferred-version")
+    async def api_hifi_set_preferred_version(
+        track_id: str,
+        payload: Dict[str, Any] = Body(...),
+        current_user: Any = Depends(get_current_user_dep),
+    ):
+        email = _extract_email(current_user)
+        tid = _safe_id(track_id)
+        _find_authorized_track(email, tid)
+        pref = str((payload or {}).get("preference") or "recommended").strip().lower()
+        try:
+            run = store.set_track_preferred_version(email, tid, pref)
+        except ValueError as ve:
+            raise HTTPException(status_code=400, detail=str(ve))
+        schedule_studio_drive_sync_fn(False, "preferred_version_updated")
+        return {"ok": True, "run": run}
 
     return router

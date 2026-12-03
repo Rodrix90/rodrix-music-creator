@@ -374,8 +374,8 @@ class TestRodrixMusicExperienceBackend(unittest.TestCase):
             r_apk = self.client.get("/api/download/apk", headers={"Range": "bytes=0-3"})
             self.assertEqual(r_apk.status_code, 206)
             self.assertEqual(r_apk.content, b"PK\x03\x04")
-            self.assertEqual(r_apk.headers.get("x-rodrix-apk-version"), "2.1.0")
-            self.assertEqual(r_apk.headers.get("x-rodrix-apk-version-code"), "3")
+            self.assertEqual(r_apk.headers.get("x-rodrix-apk-version"), '2.3.0')
+            self.assertEqual(r_apk.headers.get("x-rodrix-apk-version-code"), '5')
             self.assertIn("no-store", r_apk.headers.get("cache-control", "").lower())
 
         # /api/health expone telemetría no sensible de music_experience y versión APK
@@ -384,8 +384,8 @@ class TestRodrixMusicExperienceBackend(unittest.TestCase):
         h = r_health.json()
         mx = h.get("music_experience", {})
         self.assertEqual(mx.get("schema_version"), 2)
-        self.assertEqual(mx.get("apk_version"), "2.1.0")
-        self.assertEqual(mx.get("apk_version_code"), 3)
+        self.assertEqual(mx.get("apk_version"), '2.3.0')
+        self.assertEqual(mx.get("apk_version_code"), 5)
         # Nunca filtrar secretos, tokens ni cookies en /api/health
         h_text = json.dumps(h)
         self.assertNotIn("session=", h_text.lower())
@@ -960,8 +960,8 @@ process.exit(0);
         with open(os.path.join(repo_android, "app", "src", "main", "java", "com", "rodrix", "musiccreator", "MainActivity.java"), "r", encoding="utf-8") as f:
             activity = f.read()
 
-        self.assertIn("versionCode 3", gradle)
-        self.assertIn('versionName "2.1.0"', gradle)
+        self.assertIn("versionCode 5", gradle)
+        self.assertIn('versionName "2.3.0"', gradle)
         self.assertIn("android.media.browse.MediaBrowserService", manifest)
         self.assertIn("ACTION_PREPARE_FOREGROUND", service)
         self.assertIn("addSession(mediaSession)", service)

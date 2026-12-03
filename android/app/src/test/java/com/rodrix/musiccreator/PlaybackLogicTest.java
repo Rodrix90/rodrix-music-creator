@@ -126,8 +126,151 @@ public class PlaybackLogicTest {
         assertEquals(RodrixPlaybackDiagnostics.MAX_EVENTS, diag.getEventCount());
 
         String report = diag.buildExportableReport();
-        assertTrue(report.contains("2.1.0"));
-        assertTrue(report.contains("RODRIX MUSIC CREATOR 4.0"));
+        assertTrue(report.contains("2.2.0"));
+        assertTrue(report.contains("RODRIX MUSIC STUDIO"));
         assertFalse(report.contains("rodryandy@gmail.com"));
+    }
+
+    // ---- v3.2.0 / APK 2.2.0: AudioEffect session manager (Poweramp EQ compatibility) ----
+    private static final class Rec implements RodrixAudioEffectSessionManager.BroadcastDispatcher {
+        final java.util.List<String> log = new java.util.ArrayList<>();
+        @Override
+        public void dispatch(String action, int id, String pkg, int type) {
+            log.add((action.contains("OPEN") ? "OPEN:" : "CLOSE:") + id);
+        }
+    }
+
+    private static RodrixAudioEffectSessionManager mgr(Rec r) {
+        return new RodrixAudioEffectSessionManager("com.rodrix.musiccreator", r);
+    }
+
+    @Test
+    public void audioEffectValidSessionOpensOnce() {
+        Rec r = new Rec();
+        RodrixAudioEffectSessionManager m = mgr(r);
+        m.onAudioSessionIdChanged(42);
+        m.onAudioSessionIdChanged(42);
+        m.ensureSessionOpenedForPlayback(42);
+        assertEquals(1, r.log.size());
+        assertEquals("OPEN:42", r.log.get(0));
+        assertEquals("OPENED", m.getSessionStateLabel());
+        assertEquals(1, m.getOpenBroadcastCount());
+    }
+
+    @Test
+    public void audioEffectInvalidSessionRejected() {
+        Rec r = new Rec();
+        RodrixAudioEffectSessionManager m = mgr(r);
+        m.onAudioSessionIdChanged(0);
+        m.onAudioSessionIdChanged(-1);
+        m.ensureSessionOpenedForPlayback(0);
+        assertTrue(r.log.isEmpty());
+        assertEquals("WAITING_VALID_SESSION", m.getSessionStateLabel());
+        assertFalse(RodrixAudioEffectSessionManager.isValidAudioSessionId(0));
+        assertFalse(RodrixAudioEffectSessionManager.isValidAudioSessionId(-1));
+    }
+
+    @Test
+    public void audioEffectSessionChangeClosesOldBeforeOpeningNew() {
+        Rec r = new Rec();
+        RodrixAudioEffectSessionManager m = mgr(r);
+        m.onAudioSessionIdChanged(10);
+        m.onAudioSessionIdChanged(11);
+        assertEquals(java.util.Arrays.asList("OPEN:10", "CLOSE:10", "OPEN:11"), r.log);
+    }
+
+    @Test
+    public void audioEffectToggleOffClosesAndOnReopens() {
+        Rec r = new Rec();
+        RodrixAudioEffectSessionManager m = mgr(r);
+        m.onAudioSessionIdChanged(7);
+        m.setExternalEqCompatEnabled(false);
+        assertEquals("DISABLED_BY_USER", m.getSessionStateLabel());
+        m.onAudioSessionIdChanged(7);
+        assertEquals(java.util.Arrays.asList("OPEN:7", "CLOSE:7"), r.log);
+        m.setExternalEqCompatEnabled(true);
+        assertEquals("OPEN:7", r.log.get(2));
+        assertEquals(3, r.log.size());
+    }
+
+    @Test
+    public void audioEffectReleaseLeavesNoOrphanSession() {
+        Rec r = new Rec();
+        RodrixAudioEffectSessionManager m = mgr(r);
+        m.onAudioSessionIdChanged(99);
+        m.onPlayerReleased();
+        m.onPlayerReleased();
+        assertEquals(java.util.Arrays.asList("OPEN:99", "CLOSE:99"), r.log);
+        assertFalse(m.isSessionOpen());
+        assertEquals(m.getOpenBroadcastCount(), m.getCloseBroadcastCount());
+    }
+
+    @Test
+    public void diagnosticsJsonIsSanitizedAndHonest() {
+        RodrixPlaybackDiagnostics diag = RodrixPlaybackDiagnostics.getInstance();
+        diag.clearForTest();
+        String report = diag.buildExportableReport();
+        assertTrue(report.contains("2.2.0"));
+        assertFalse(report.toLowerCase().contains("bit-perfect garantizado"));
+    }
+
+    @Test
+    public void invalidSessionClosesPreviousAndClearsKnown() {
+        Rec r = new Rec();
+        RodrixAudioEffectSessionManager m = mgr(r);
+        m.onAudioSessionIdChanged(42);
+        m.onAudioSessionIdChanged(0);
+        assertEquals(java.util.Arrays.asList("OPEN:42", "CLOSE:42"), r.log);
+        assertEquals(0, m.getKnownSessionId());
+        assertFalse(m.isSessionOpen());
+    }
+
+    @Test
+    public void failedOpenDoesNotCountAndCanRetry() {
+        final boolean[] fail = {true};
+        RodrixAudioEffectSessionManager m = new RodrixAudioEffectSessionManager("test", (a,id,p,t) -> {
+            if (fail[0]) throw new SecurityException();
+        });
+        m.onAudioSessionIdChanged(5);
+        assertEquals(0, m.getOpenBroadcastCount());
+        assertEquals("OPEN_DISPATCH_FAILED", m.getSessionStateLabel());
+        fail[0] = false;
+        m.ensureSessionOpenedForPlayback(5);
+        assertEquals(1, m.getOpenBroadcastCount());
+        assertEquals("OPENED", m.getSessionStateLabel());
+    }
+
+    @Test
+    public void failedClosePreventsOpeningAnotherSessionUntilRetry() {
+        final boolean[] fail = {true};
+        RodrixAudioEffectSessionManager m = new RodrixAudioEffectSessionManager("test", (a,id,p,t) -> {
+            if (a.contains("CLOSE") && fail[0]) throw new SecurityException();
+        });
+        m.onAudioSessionIdChanged(5);
+        m.onAudioSessionIdChanged(6);
+        assertEquals(5, m.getOpenedSessionId());
+        assertEquals(0, m.getCloseBroadcastCount());
+        assertEquals(1, m.getOpenBroadcastCount());
+        assertEquals("CLOSE_DISPATCH_FAILED", m.getSessionStateLabel());
+        fail[0] = false;
+        m.onAudioSessionIdChanged(6);
+        assertEquals(6, m.getOpenedSessionId());
+        assertEquals(1, m.getCloseBroadcastCount());
+        assertEquals(2, m.getOpenBroadcastCount());
+    }
+
+    @Test
+    public void disableFailureCanRetryWithoutPreferenceChange() {
+        final boolean[] fail = {true};
+        RodrixAudioEffectSessionManager m = new RodrixAudioEffectSessionManager("test", (a,id,p,t) -> {
+            if (a.contains("CLOSE") && fail[0]) throw new SecurityException();
+        });
+        m.onAudioSessionIdChanged(5);
+        m.setExternalEqCompatEnabled(false);
+        assertEquals("CLOSE_DISPATCH_FAILED", m.getSessionStateLabel());
+        fail[0] = false;
+        m.setExternalEqCompatEnabled(false);
+        assertEquals("DISABLED_BY_USER", m.getSessionStateLabel());
+        assertFalse(m.isSessionOpen());
     }
 }

@@ -6,6 +6,8 @@ import android.os.SystemClock;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import org.json.JSONObject;
+
 import java.text.SimpleDateFormat;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -23,8 +25,9 @@ import java.util.regex.Pattern;
 public final class RodrixPlaybackDiagnostics {
 
     public static final int MAX_EVENTS = 200;
-    public static final String APK_VERSION_NAME = "2.1.0";
-    public static final int APK_VERSION_CODE = 3;
+    public static final String APK_VERSION_NAME = "2.2.0";
+    public static final int APK_VERSION_CODE = 4;
+    public static final String MEDIA3_VERSION = "1.4.1";
 
     private static final Pattern EMAIL_PATTERN =
             Pattern.compile("[A-Za-z0-9._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,}");
@@ -64,6 +67,24 @@ public final class RodrixPlaybackDiagnostics {
     private String lastStartedAtUtc = "N/A";
     private String lastStoppedAtUtc = "N/A";
     private String lastTrackTransition = "NONE";
+
+    // Android Audio Experience & Poweramp Equalizer (AudioEffect) diagnostics
+    private int audioSessionId = 0;
+    private String audioEffectState = "WAITING_VALID_SESSION";
+    private boolean externalEqCompatEnabled = true;
+    private boolean directAudioMode = false;
+    private int openBroadcastCount = 0;
+    private int closeBroadcastCount = 0;
+    private String lastAudioEffectBroadcast = "NONE";
+    private String audioAttributesSummary = "USAGE_MEDIA / CONTENT_TYPE_MUSIC";
+    private String audioOffloadMode = "DISABLED_FOR_EXTERNAL_EQ";
+    private String sourceMimeType = "N/A";
+    private String decodedCodec = "N/A";
+    private int sampleRateHz = 0;
+    private int channelCount = 0;
+    private int bitrateBps = 0;
+    private String outputRoute = "DESCONOCIDO";
+    private String bluetoothCodecInfo = "No disponible sin permisos privilegiados";
 
     private RodrixPlaybackDiagnostics() {
     }
@@ -246,6 +267,100 @@ public final class RodrixPlaybackDiagnostics {
         recordEvent("TRACK_TRANSITION", summary);
     }
 
+    public void updateAudioEffectState(
+            int sessionId,
+            @NonNull String stateLabel,
+            boolean eqCompat,
+            boolean directMode,
+            int openCount,
+            int closeCount,
+            @NonNull String lastAction,
+            @NonNull String offloadMode
+    ) {
+        synchronized (lock) {
+            this.audioSessionId = Math.max(0, sessionId);
+            this.audioEffectState = sanitizeText(stateLabel);
+            this.externalEqCompatEnabled = eqCompat;
+            this.directAudioMode = directMode;
+            this.openBroadcastCount = Math.max(0, openCount);
+            this.closeBroadcastCount = Math.max(0, closeCount);
+            this.lastAudioEffectBroadcast = sanitizeText(lastAction);
+            this.audioOffloadMode = sanitizeText(offloadMode);
+        }
+    }
+
+    public void updateAudioFormat(
+            @Nullable String mimeType,
+            @Nullable String codec,
+            int sampleRate,
+            int channels,
+            int bitrate
+    ) {
+        synchronized (lock) {
+            this.sourceMimeType = (mimeType != null && !mimeType.isEmpty()) ? sanitizeText(mimeType) : "N/A";
+            this.decodedCodec = (codec != null && !codec.isEmpty()) ? sanitizeText(codec) : this.sourceMimeType;
+            this.sampleRateHz = Math.max(0, sampleRate);
+            this.channelCount = Math.max(0, channels);
+            this.bitrateBps = Math.max(0, bitrate);
+        }
+        recordEvent("AUDIO_FORMAT", "mime=" + this.sourceMimeType + " sr=" + this.sampleRateHz + "Hz ch=" + this.channelCount);
+    }
+
+    public void setOutputRoute(@NonNull String route, @Nullable String btCodecInfo) {
+        boolean changed;
+        String cleanRoute = sanitizeText(route);
+        synchronized (lock) {
+            changed = !cleanRoute.equals(this.outputRoute);
+            this.outputRoute = cleanRoute;
+            if (btCodecInfo != null && !btCodecInfo.isEmpty()) {
+                this.bluetoothCodecInfo = sanitizeText(btCodecInfo);
+            }
+        }
+        if (changed) {
+            recordEvent("AUDIO_ROUTE", cleanRoute);
+        }
+    }
+
+    @NonNull
+    public JSONObject buildDiagnosticsJson() {
+        JSONObject j = new JSONObject();
+        try {
+            synchronized (lock) {
+                j.put("apkVersionName", APK_VERSION_NAME);
+                j.put("apkVersionCode", APK_VERSION_CODE);
+                j.put("media3Version", MEDIA3_VERSION);
+                j.put("activeEngine", activeEngine);
+                j.put("foregroundActive", foregroundActive);
+                j.put("mediaSessionActive", mediaSessionActive);
+                j.put("playbackState", playbackState);
+                j.put("isPlaying", isPlaying);
+                j.put("audioSessionId", audioSessionId);
+                j.put("audioEffectState", audioEffectState);
+                j.put("externalEqCompatEnabled", externalEqCompatEnabled);
+                j.put("directAudioMode", directAudioMode);
+                j.put("openBroadcastCount", openBroadcastCount);
+                j.put("closeBroadcastCount", closeBroadcastCount);
+                j.put("lastAudioEffectBroadcast", lastAudioEffectBroadcast);
+                j.put("audioAttributes", audioAttributesSummary);
+                j.put("audioOffloadMode", audioOffloadMode);
+                j.put("sourceMimeType", sourceMimeType);
+                j.put("decodedCodec", decodedCodec);
+                j.put("sampleRateHz", sampleRateHz);
+                j.put("channelCount", channelCount);
+                j.put("bitrateBps", bitrateBps);
+                j.put("outputRoute", outputRoute);
+                j.put("bluetoothCodecInfo", bluetoothCodecInfo);
+                j.put("audioFocusState", audioFocusState);
+                j.put("connectivityType", connectivityType);
+                j.put("equalizerVerificationNote",
+                        "Compatibilidad AudioEffect implementada y sesión anunciada vía broadcast estándar Android; "
+                                + "la aplicación efectiva de efectos por Poweramp Equalizer requiere validación física audible en el dispositivo.");
+            }
+        } catch (Throwable ignored) {
+        }
+        return j;
+    }
+
     public int getEventCount() {
         synchronized (lock) {
             return events.size();
@@ -285,10 +400,11 @@ public final class RodrixPlaybackDiagnostics {
         synchronized (lock) {
             snapshotEvents = new ArrayList<>(events);
             sb.append("====================================================================\n");
-            sb.append("RODRIX MUSIC CREATOR 4.0 — PLAYBACK DIAGNOSTICS REPORT (SANITIZED)\n");
+            sb.append("RODRIX MUSIC STUDIO — ANDROID AUDIO & PLAYBACK DIAGNOSTICS (SANITIZED)\n");
             sb.append("====================================================================\n");
             sb.append("Generated UTC       : ").append(nowUtcIso()).append('\n');
             sb.append("APK Version         : ").append(APK_VERSION_NAME).append(" (code ").append(APK_VERSION_CODE).append(")\n");
+            sb.append("Media3 Version      : ").append(MEDIA3_VERSION).append('\n');
             sb.append("Android OS          : ").append(androidRelease).append(" (API ").append(androidSdk).append(")\n");
             sb.append("Device              : ").append(sanitizeText(manufacturer)).append(' ').append(sanitizeText(model)).append('\n');
             sb.append("--------------------------------------------------------------------\n");
@@ -302,6 +418,22 @@ public final class RodrixPlaybackDiagnostics {
             sb.append("isPlaying           : ").append(isPlaying).append('\n');
             sb.append("Position / Duration : ").append(positionMs).append(" ms / ").append(durationMs).append(" ms\n");
             sb.append("Buffered            : ").append(bufferedPercent).append("%\n");
+            sb.append("--------------------------------------------------------------------\n");
+            sb.append("ANDROID AUDIO EXPERIENCE & POWERAMP EQUALIZER (AudioEffect)\n");
+            sb.append("AudioSessionId      : ").append(audioSessionId > 0 ? audioSessionId : "UNSET (0)").append('\n');
+            sb.append("AudioEffect State   : ").append(audioEffectState).append('\n');
+            sb.append("External EQ Compat  : ").append(externalEqCompatEnabled ? "ENABLED" : "DISABLED").append('\n');
+            sb.append("Direct Audio (App)  : ").append(directAudioMode ? "REQUESTED (no garantiza bit-perfect)" : "STANDARD").append('\n');
+            sb.append("Broadcast dispatch  : OPEN=").append(openBroadcastCount).append(" | CLOSE=").append(closeBroadcastCount).append('\n');
+            sb.append("Last EQ Broadcast   : ").append(lastAudioEffectBroadcast).append('\n');
+            sb.append("AudioAttributes     : ").append(audioAttributesSummary).append('\n');
+            sb.append("Audio Offload Mode  : ").append(audioOffloadMode).append('\n');
+            sb.append("Source / Decoded    : ").append(sourceMimeType).append(" / ").append(decodedCodec).append('\n');
+            sb.append("Sample Rate / Ch    : ").append(sampleRateHz).append(" Hz / ").append(channelCount).append(" ch (").append(bitrateBps).append(" bps)\n");
+            sb.append("Output Route        : ").append(outputRoute).append('\n');
+            sb.append("Bluetooth Codec     : ").append(bluetoothCodecInfo).append('\n');
+            sb.append("Verification Note   : Compatibilidad AudioEffect implementada; validar efecto audible en dispositivo real.\n");
+            sb.append("--------------------------------------------------------------------\n");
             sb.append("Audio Focus         : ").append(audioFocusState).append('\n');
             sb.append("Pause Reason        : ").append(pauseReason).append('\n');
             sb.append("Last Media Error    : ").append(lastMediaError).append('\n');

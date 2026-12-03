@@ -60,20 +60,24 @@ try:
     import hifi_audio_engine
     import album_export_engine
     import multi_engine_registry
+    import intelligent_production_engine
     import studio_router
+    import rodrix_adaptive_persistence
+    import rodrix_audio_cache
 except ImportError as _studio_imp_err:
     print(f"[STUDIO] Aviso importando módulos Studio 3.0: {_studio_imp_err}")
     studio_store = None
     hifi_audio_engine = None
     album_export_engine = None
     multi_engine_registry = None
+    intelligent_production_engine = None
     studio_router = None
 
 # Cargar variables de entorno en desarrollo local (en Render se inyectan en el entorno del contenedor)
 if not os.environ.get("RENDER"):
     load_dotenv()
 
-app = FastAPI(title="Rodrix Music Studio 3.1 - Create · Produce · Master · Listen", version="3.1.0")
+app = FastAPI(title="Rodrix Music Studio 3.2 - Intelligent Hi-Fi Production", version="3.3.0")
 
 assets_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
 if os.path.exists(assets_dir):
@@ -2278,9 +2282,9 @@ _MUSIC_EXP_PENDING_MIN_DELAY = 60.0
 _MUSIC_EXP_SYNC_LOCK = None
 RODRIX_PRODUCT_NAME = "RODRIX MUSIC STUDIO"
 RODRIX_PRODUCT_SUBTITLE = "Create · Produce · Master · Listen"
-RODRIX_WEB_VERSION = "3.1.0"
-RODRIX_APK_VERSION_NAME = "2.1.0"
-RODRIX_APK_VERSION_CODE = 3
+RODRIX_WEB_VERSION = "3.3.0"
+RODRIX_APK_VERSION_NAME = "2.3.0"
+RODRIX_APK_VERSION_CODE = 5
 
 STUDIO_STORE = (
     studio_store.StudioStore(_get_db_path, json_backup_path="rodrix_studio_v3.json")
@@ -4902,6 +4906,8 @@ async def preview_parameters(
     studio_console: str = Form("auto"),
     studio_mic: str = Form("auto"),
     style_context_json: str = Form(""),
+    production_profile: str = Form("standard"),
+    engine_id: str = Form(""),
     current_user: str = Depends(get_current_user)
 ):
     """
@@ -5015,10 +5021,30 @@ async def preview_parameters(
     eff_cfg = resolved["eff_cfg"]
     computed_style = resolved["clean_positive_style"]
 
+    eff_prod_profile = str(_val(production_profile, "standard") or "standard").strip().lower()
+    eff_engine_for_prod = str(_val(engine_id, "") or "")
+    prod_directives_meta = None
+    if intelligent_production_engine is not None and eff_prod_profile != "standard":
+        remaining_budget = max(0, 1000 - len(computed_style) - (2 if computed_style else 0))
+        prod_directives_meta = intelligent_production_engine.build_production_directives_for_style(
+            profile_id=eff_prod_profile,
+            style_text=computed_style or eff_style,
+            is_instrumental=is_instrumental,
+            engine_id=eff_engine_for_prod or None,
+            available_char_budget=remaining_budget,
+        )
+        dtxt = prod_directives_meta.get("directive_text") or ""
+        if dtxt:
+            computed_style = f"{computed_style}, {dtxt}" if computed_style else dtxt
+            style_build = dict(style_build)
+            style_build["final_length"] = len(computed_style)
+
     has_ref_audio = bool(eff_skel)
     ref_name = os.path.basename(eff_skel) if eff_skel else "Ninguno (Generación pura)"
 
     return JSONResponse(content={
+        "production_profile": eff_prod_profile,
+        "production_directives": prod_directives_meta,
         "status": "success",
         "title": eff_title,
         "lyrics_mode": "instrumental" if is_instrumental else ("auto" if is_auto_lyrics else "custom"),
@@ -5151,6 +5177,8 @@ async def transform_audio(
     style_context_json: str = Form(""),
     engine_id: str = Form(""),
     target_duration_sec: int = Form(0),
+    production_profile: str = Form("standard"),
+    auto_optimize_audio: Optional[bool] = Form(None),
     current_user: str = Depends(get_current_user)
 ):
     try:
@@ -5371,6 +5399,9 @@ async def transform_audio(
             "audio_filename": audio_filename or "N/A",
             "model": model,
             "engine_id": eff_engine_id,
+            "production_profile": (production_profile or "standard").strip().lower(),
+            "auto_optimize_audio": auto_optimize_audio,
+            "processing_stage": "generating",
             "target_duration_sec": target_duration_sec if target_duration_sec > 0 else None,
             "studio_profiles": studio_selections,
             "created_at": now_ts
@@ -5386,7 +5417,8 @@ async def transform_audio(
             style_influence, audio_influence, model, pronunciation, obfuscate, is_public_domain,
             target_bpm, hihat_mode, art_crash_toms, art_splash_ride, art_tom_grooves,
             art_bass_slap, art_bass_pickup, active_preset, lyrics_mode, preserve_original_audio,
-            studio_selections, parsed_style_context, eff_engine_id, target_duration_sec
+            studio_selections, parsed_style_context, eff_engine_id, target_duration_sec,
+            (production_profile or "standard").strip().lower(), auto_optimize_audio
         )
 
         return {"status": "started", "task_id": task_id}
@@ -5479,6 +5511,32 @@ async def finalize_task_tracks_persistence(
             log_fn(f"Respaldo de tarea en Google Drive confirmado (ID: {sync_res.get('file_id') or sync_res.get('id')}).")
         elif LAST_GDRIVE_TASKS_SYNC.get("error"):
             log_fn(f"Aviso respaldo generation_tasks.json en Google Drive: {LAST_GDRIVE_TASKS_SYNC.get('error')}")
+    # Streaming derivatives are optional; failure must not invalidate original persistence.
+    if STUDIO_STORE is not None:
+        import rodrix_streaming_assets
+        for track in final_tracks:
+            try:
+                owner = _normalize_owner_email(task.get("owner_email"))
+                tid = str(track.get("id") or "")
+                if not owner or owner != _normalize_owner_email(track.get("owner_email")) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", tid):
+                    continue
+                url = str(track.get("audio_url") or "")
+                if url == f"/api/audio_file/{tid}":
+                    source = os.path.join(TRACKS_DIR, tid + ".mp3")
+                elif re.fullmatch(r"/tracks/[a-zA-Z0-9_.-]+", url) and ".." not in url:
+                    source = os.path.join(TRACKS_DIR, os.path.basename(url))
+                else:
+                    continue
+                asset = await rodrix_streaming_assets.register_streaming(
+                    STUDIO_STORE, owner, track, source, os.path.join("studio_assets", "streaming"))
+                if asset:
+                    await studio_router.backup_audio_asset_to_drive(
+                        STUDIO_STORE, owner, asset, "Streaming", gdrive_get_access_token,
+                        GDRIVE_FOLDER_ID, _schedule_studio_drive_sync)
+                    _schedule_studio_drive_sync(False, "streaming_asset_registered")
+            except Exception as exc:
+                if log_fn:
+                    log_fn(f"Aviso streaming: {type(exc).__name__}; original preservado.")
     return task
 
 
@@ -6259,12 +6317,17 @@ async def run_voiceover_task(
 
 
 async def cache_track_audio(task_id: str, remote_url: str) -> str:
-    """Download audio when fresh and cache locally so it never expires and serves reliably (streamed in chunks to save RAM)."""
+    """Descarga y preserva el archivo ORIGINAL sin recompresión destructiva. Si excede 14.5 MB, crea una copia separada de streaming sin alterar el original."""
     if not remote_url:
         return remote_url
+    os.makedirs(TRACKS_DIR, exist_ok=True)
     local_path = os.path.join(TRACKS_DIR, f"{task_id}.mp3")
     if os.path.exists(local_path) and os.path.getsize(local_path) > 1000:
-        return f"/api/audio_file/{task_id}"
+        try:
+            await asyncio.to_thread(hifi_audio_engine.probe_audio_metadata, local_path)
+            return f"/api/audio_file/{task_id}"
+        except Exception:
+            return remote_url  # Preserve unverified legacy bytes; do not overwrite.
 
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
@@ -6274,11 +6337,8 @@ async def cache_track_audio(task_id: str, remote_url: str) -> str:
         async with httpx.AsyncClient(timeout=60.0, follow_redirects=True, headers=headers) as client:
             async with client.stream("GET", remote_url) as resp:
                 if resp.status_code == 200:
-                    with open(local_path, "wb") as f:
-                        async for chunk in resp.aiter_bytes(65536):
-                            f.write(chunk)
+                    await rodrix_audio_cache.commit_download(resp, local_path)
                     if os.path.exists(local_path) and os.path.getsize(local_path) > 1000:
-                        await enforce_max_file_size_mp3(local_path)
                         return f"/api/audio_file/{task_id}"
     except Exception as e:
         print(f"Aviso al cachear audio localmente: {e}")
@@ -6827,7 +6887,7 @@ async def run_transform_task(
     art_splash_ride=None, art_tom_grooves=None, art_bass_slap=None,
     art_bass_pickup=None, active_preset="", lyrics_mode="custom",
     preserve_original_audio=False, studio_selections=None, style_context=None,
-    engine_id="", target_duration_sec=0
+    engine_id="", target_duration_sec=0, production_profile="standard", auto_optimize_audio=None
 ):
     def log_msg(msg):
         import datetime
@@ -7087,6 +7147,21 @@ async def run_transform_task(
         is_vals_vienes = resolved_pipeline["is_vals_vienes"]
         is_pentecostal = resolved_pipeline["is_pentecostal"]
         clean_positive_style = resolved_pipeline["clean_positive_style"]
+        eff_prod_profile = str(production_profile or "standard").strip().lower()
+        applied_prod_directives = ""
+        if intelligent_production_engine is not None and eff_prod_profile != "standard":
+            rem_chars = max(0, 1000 - len(clean_positive_style) - (2 if clean_positive_style else 0))
+            pd_res = intelligent_production_engine.build_production_directives_for_style(
+                profile_id=eff_prod_profile,
+                style_text=clean_positive_style,
+                is_instrumental=is_instrumental,
+                engine_id=engine_id or None,
+                available_char_budget=rem_chars,
+            )
+            applied_prod_directives = pd_res.get("directive_text") or ""
+            if applied_prod_directives:
+                clean_positive_style = f"{clean_positive_style}, {applied_prod_directives}" if clean_positive_style else applied_prod_directives
+                log_msg(f"Rodrix Intelligent Production [{pd_res['profile_name']} · {pd_res.get('genre_label')}]: directivas integradas ({len(applied_prod_directives)} chars).")
         style = clean_positive_style
 
         for conf_msg in (resolved_pipeline.get("conflicts") or []):
@@ -7273,6 +7348,7 @@ async def run_transform_task(
                 TASKS[task_id]["generation_time_sec"] = gen_elapsed_sec
 
             final_tracks = []
+            adaptive_local_sources = {}
             for t in tracks:
                 if isinstance(t, dict):
                     tid = t.get("id") or t.get("task_id")
@@ -7291,9 +7367,7 @@ async def run_transform_task(
                             taudio_cached = f"/tracks/{os.path.basename(tlocal)}"
                         else:
                             taudio_cached = await cache_track_audio(tid, taudio)
-                            local_track_file = os.path.join(TRACKS_DIR, f"{tid}.{tformat}")
-                            if not os.path.exists(local_track_file):
-                                local_track_file = os.path.join(TRACKS_DIR, f"{tid}.mp3")
+                            local_track_file = os.path.join(TRACKS_DIR, f"{tid}.mp3") if taudio_cached == f"/api/audio_file/{tid}" else ""
 
                         # Subir respaldo a la nube Catbox para persistencia garantizada
                         cloud_backup = None
@@ -7313,6 +7387,14 @@ async def run_transform_task(
                         )
                         reported_model = str(t.get("model_reported") or t.get("model_name") or model)
                         prov_cat = str(t.get("provenance_hint") or ("verified_lossless_original" if tformat == "wav" and engine_spec.get("supports_direct_wav") else "compressed_original"))
+                        if os.path.isfile(local_track_file):
+                            try:
+                                actual_meta = await asyncio.to_thread(hifi_audio_engine.probe_audio_metadata, local_track_file)
+                                tformat = actual_meta["format"]
+                                prov_cat, _ = hifi_audio_engine.classify_provenance(actual_meta["codec"], tformat, origin="library")
+                                adaptive_local_sources[str(tid)] = local_track_file
+                            except Exception:
+                                pass
                         credits_est = (engine_spec.get("pricing") or {}).get("credits_per_request")
                         credits_used = t.get("credits_consumed") if t.get("credits_consumed") is not None else credits_est
                         track_info = {
@@ -7340,6 +7422,8 @@ async def run_transform_task(
                             "original_format": tformat,
                             "audio_quality": prov_cat,
                             "provenance_category": prov_cat,
+                            "production_profile": eff_prod_profile,
+                            "production_directives": applied_prod_directives,
                             "credits_estimated": credits_est,
                             "credits_consumed": credits_used,
                             "generation_time_sec": gen_elapsed_sec,
@@ -7377,7 +7461,54 @@ async def run_transform_task(
 
                         TASKS[task_id]["tracks"] = final_tracks
 
+            if task_id in TASKS:
+                TASKS[task_id]["processing_stage"] = "available"
             await finalize_task_tracks_persistence(task_id, final_tracks, log_msg)
+
+            # Fase 5: Análisis automático y Adaptive Mastering opcional (siempre preservando el original ya disponible)
+            should_auto_opt = (
+                bool(auto_optimize_audio)
+                if auto_optimize_audio is not None
+                else (
+                    intelligent_production_engine.get_production_profile(eff_prod_profile).get("auto_optimize_default", False)
+                    if intelligent_production_engine is not None and eff_prod_profile != "standard"
+                    else False
+                )
+            )
+            if should_auto_opt and intelligent_production_engine is not None and STUDIO_STORE is not None and final_tracks:
+                for tr_item in final_tracks:
+                    try:
+                        tid_opt = str(tr_item.get("id") or "")
+                        owner_opt = _normalize_owner_email(tr_item.get("owner_email"))
+                        loc_p = adaptive_local_sources.get(tid_opt, "")
+                        if not tid_opt or not os.path.exists(loc_p):
+                            continue
+                        if task_id in TASKS:
+                            TASKS[task_id]["processing_stage"] = "analyzing_quality"
+                        log_msg(f"Smart Audio Analysis: analizando calidad sonora de '{tr_item.get('title')}'...")
+                        out_dir_adp = os.path.join("studio_assets", re.sub(r"[^a-zA-Z0-9_-]", "_", owner_opt or "user"), "adaptive", tid_opt)
+                        orig_asset = await rodrix_adaptive_persistence.register_original(STUDIO_STORE, owner_opt, tr_item, loc_p)
+                        adp_res = await intelligent_production_engine.run_adaptive_mastering(
+                            loc_p,
+                            out_dir_adp,
+                            profile_id=eff_prod_profile,
+                            genre_family=intelligent_production_engine.detect_genre_family(style),
+                        )
+                        saved_run, optimized_asset = await rodrix_adaptive_persistence.persist_adaptive_result(
+                            STUDIO_STORE, owner_opt, tr_item, orig_asset, adp_res, eff_prod_profile,
+                            intelligent_production_engine.get_production_profile(eff_prod_profile)["name"], applied_prod_directives,
+                        )
+                        if optimized_asset:
+                            await studio_router.backup_audio_asset_to_drive(
+                                STUDIO_STORE, owner_opt, optimized_asset, "Masters", gdrive_get_access_token,
+                                GDRIVE_FOLDER_ID, _schedule_studio_drive_sync,
+                            )
+                        log_msg(f"Adaptive Mastering [{adp_res.get('decision')}]: {adp_res.get('status_message')}")
+                    except Exception as e_adp:
+                        log_msg(f"Aviso optimización adaptativa (original preservado intacto): {e_adp}")
+                if task_id in TASKS:
+                    TASKS[task_id]["processing_stage"] = "available"
+                _schedule_studio_drive_sync(False, "auto_adaptive_completed")
             save_local_log()
 
         except Exception as e:
@@ -7930,7 +8061,20 @@ async def api_get_library(current_user: str = Depends(get_current_user)):
             pass
     task_lyrics_index = _build_reliable_task_lyrics_index()
     enriched_tracks = [_prepare_track_for_library_response(t, task_lyrics_index) for t in library[::-1]]
-    return JSONResponse(content={"status": "success", "tracks": enriched_tracks})
+    # Read-only, owner-scoped variants; never change persisted library URLs.
+    if STUDIO_STORE is not None:
+        from rodrix_playback_variants import playback_variants
+        try:
+            owner = current_user.strip().lower()
+            mode = STUDIO_STORE.get_production_preferences(owner)["playback_mode"]
+            for item in enriched_tracks:
+                try:
+                    item["rodrix_playback_variants"] = playback_variants(STUDIO_STORE, owner, item, mode)
+                except Exception:
+                    item.pop("rodrix_playback_variants", None)
+        except Exception:
+            pass  # Legacy playback remains available if Studio metadata cannot be read.
+    return JSONResponse(content={"status": "success", "tracks": enriched_tracks}, headers={"Cache-Control": "private, no-store"})
 
 
 # ==============================================================================
@@ -8295,6 +8439,13 @@ async def api_health_check():
             if multi_engine_registry is not None
             else {"enabled": False}
         ),
+        "intelligent_production": {
+            "enabled": intelligent_production_engine is not None,
+            "default_profile": getattr(intelligent_production_engine, "DEFAULT_PRODUCTION_PROFILE", "hifi_natural") if intelligent_production_engine is not None else "standard",
+            "profiles_count": len(getattr(intelligent_production_engine, "PRODUCTION_PROFILES", {})) if intelligent_production_engine is not None else 0,
+            "algorithm_version": getattr(intelligent_production_engine, "ADAPTIVE_ALGORITHM_VERSION", "") if intelligent_production_engine is not None else "",
+            "preserves_immutable_original": True,
+        },
         "music_experience": {
             "enabled": MUSIC_EXPERIENCE_STORE is not None,
             "store_ready": bool(

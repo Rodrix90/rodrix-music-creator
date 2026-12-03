@@ -14,8 +14,6 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="/assets/icons/apple-touch-icon.png">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%235A67D8'/%3E%3Cpath d='M6 32 C12 32 12 18 18 18 S24 46 30 46 S36 14 42 14 S48 40 52 40 S56 32 58 32' fill='none' stroke='%23fff' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='32' cy='32' r='5' fill='%23fff'/%3E%3C/svg%3E">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <script src="https://unpkg.com/@phosphor-icons/web"></script>
 <script src="https://unpkg.com/wavesurfer.js@7/dist/wavesurfer.min.js"></script>
 <style>
@@ -3871,7 +3869,63 @@ html, body {
 }
 
 </style>
-<link rel="stylesheet" href="/assets/studio_v3.css?v=3.1.0">
+<link rel="stylesheet" href="/assets/studio_v3.css?v=3.2.0">
+<style id="rodrix-pure-hifi">
+/* RODRIX Pure Hi-Fi 3.3.0 â€” additive presentation layer */
+:root{color-scheme:dark;--bg:#000;--side:#121212;--card:#1c1c1e;--border:#353535;--accent:#00ffff;--accent-dark:#123838;--text:#fff;--muted:#b4b4b8;--radius:12px}
+body{font-family:'Plus Jakarta Sans',Inter,system-ui,sans-serif;background:var(--bg);color:var(--text)}
+.sidebar{background:#121212;border-color:#292929}.center{background:#000;min-width:0}.center-inner{max-width:1280px}.logo-icon,.btn-main{background:#00ffff!important;color:#001414!important;box-shadow:none!important}.logo-text{letter-spacing:.06em}.nav a.active{background:#123838;color:#00ffff}.nav a:hover{background:#242424}.form-card,.global-mini-player,.global-player-expanded-card{background:#1c1c1e!important;border-color:#353535;box-shadow:none}.page-head h1{font-size:clamp(22px,3vw,32px);letter-spacing:-.035em}.form-card{border-radius:16px}.btn-sec{border-color:#505050}.label{letter-spacing:.06em}.badge,.val,.console{font-family:'JetBrains Mono',ui-monospace,monospace}.mobile-bottom-nav{background:#121212!important;border-color:#353535}.bnav-item.active{color:#00ffff!important}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #00ffff;outline-offset:2px}input[type=range]{accent-color:#00ffff}input[type=range]::-webkit-slider-thumb{background:#00ffff;box-shadow:none;border-color:#111}#styleInput{background:#121212;border-color:#00ffff}
+@media(min-width:901px){.center{padding-inline:clamp(24px,4vw,64px)}.sidebar .nav{overflow-y:auto;min-height:0}.side-foot{flex-shrink:0}}
+@media(max-width:900px){.center-inner{min-width:0;width:100%}.page-head h1{font-size:24px}.form-card{padding:16px}.mobile-bottom-nav .bnav-item{min-height:44px}.mobile-hamburger-btn{min-width:44px;min-height:44px}.global-player-expanded-card{max-width:100%}.field{min-width:0}textarea,input,select{max-width:100%}}
+@media(max-width:600px){.grid2,.ps-grid3{grid-template-columns:minmax(0,1fr)}.form-card{padding:12px}.page-head{gap:8px}.label{flex-wrap:wrap}.actions{flex-wrap:wrap}.btn-main,.btn-sec{min-height:44px}textarea,input[type=text],select{font-size:16px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}}
+
+</style>
+<style id="rodrix-polish">
+/* Pure Hi-Fi 3.3 — refinement of the audited candidate. No behavioral overrides. */
+:root{--bg:#000;--side:#121212;--card:#1c1c1e;--border:#343438;--accent:#00ffff;--text:#fff;--muted:#b9b9bf}
+.st-hero-banner{background:radial-gradient(ellipse at 95% 5%,#123838 0,transparent 55%),#121212!important;border:1px solid #38383b!important;padding:clamp(18px,3vw,36px)!important;border-radius:18px!important;gap:18px}
+.st-hero-title{font-size:clamp(22px,3vw,36px)!important;letter-spacing:-.045em;line-height:1.15}.st-hero-sub{max-width:65ch;line-height:1.6;color:#c4c4ca!important}
+.st-card,.st-kpi-card,.st-quick-btn,.hifi-track-item,.track,.mx-modal-card,.app-dialog-card{background:#1c1c1e!important;border-color:#343438!important;box-shadow:none!important;border-radius:14px}
+.st-card{padding:clamp(12px,2vw,22px)}.st-card-head h3{font-size:16px;letter-spacing:-.02em}.st-kpi-card{padding:16px!important}.st-kpi-val{font-size:clamp(24px,3vw,32px)!important;font-variant-numeric:tabular-nums;color:#fff!important}.st-kpi-label,.st-kpi-sub,.st-row-meta{color:#b9b9bf!important}.st-quick-btn{min-height:56px;gap:8px}.st-quick-btn:hover,.hifi-track-item:hover,.hifi-track-item.active,.track.playing{border-color:#00ffff!important;background:#123838!important}.st-quick-btn i,.st-hero-title i,.st-kpi-label i,.st-card-head h3 i{color:#00ffff!important}.st-list-row{border-color:#343438!important;gap:12px}.st-row-title{font-weight:650;color:#fff!important}.st-thumb{background:#242428!important;border-color:#454549!important;border-radius:9px!important}.st-thumb img,.track .thumb img{object-fit:cover}.st-pill.indigo,.alb-subtab-btn.active,.ps-tab-btn.active,.mx-subtab.active,.mx-panel-tab.active{color:#00ffff!important;background:#123838!important;border-color:#387070!important}
+#view-libreria .track{padding:12px!important}.track .thumb{border-radius:10px!important}.track .t-actions{flex-wrap:wrap}.btn-play-sm,.gplayer-btn-play,.gplayer-exp-ctrl-play{background:#00ffff!important;color:#001414!important;box-shadow:none!important}.global-mini-player,.global-player-expanded-card{border-color:#3a3a3e!important;background:#121212!important}.gplayer-exp-ctrl-btn,.mx-ctrl-pill,.lib-player-icon-btn{border-color:#454549!important}.global-mini-player button:focus-visible,.global-player-expanded-card button:focus-visible{outline:2px solid #00ffff;outline-offset:2px}
+.form-card .field{min-width:0}.form-card textarea,.form-card input:not([type=checkbox]):not([type=range]):not([type=radio]),.form-card select{background:#121212;border-color:#454549;color:#fff}.form-card .adv{border-color:#3a3a3e!important;background:#161618!important}.form-card .adv summary{color:#e4e4e8}.seg button.on,.seg button.active{background:#123838!important;color:#00ffff!important;border-color:#387070!important}.nav a.active{border-left:2px solid #00ffff}.mobile-bottom-nav{border-top:1px solid #343438!important}
+@media(max-width:900px){.st-hero-banner{align-items:flex-start!important}.st-section-grid,.hifi-layout,.alb-layout{grid-template-columns:minmax(0,1fr)!important}.st-grid-kpi{grid-template-columns:repeat(2,minmax(0,1fr))!important}.st-list-row{flex-wrap:wrap}.st-row-left{min-width:0;flex:1 1 130px}.st-quick-actions{grid-template-columns:repeat(2,minmax(0,1fr))!important}.st-quick-btn{white-space:normal}.alb-subtabs,.ps-tabs{flex-wrap:wrap}.track .t-actions button,.global-mini-player button{min-height:44px}.page-head{flex-wrap:wrap}.st-card-head{flex-wrap:wrap;gap:8px}}
+@media(max-width:420px){.st-kpi-card{padding:12px!important}.st-hero-banner{padding:16px!important}.st-quick-btn{font-size:12px!important}.st-card{padding:12px}.st-row-title{overflow-wrap:anywhere}}
+
+</style>
+<style id="rodrix-final">
+/* Pure Hi-Fi 3.3 final refinement; do not alter visibility or playback layout. */
+@font-face{font-family:'Plus Jakarta Sans';src:url('/assets/rodrix-fonts/PlusJakartaSans.ttf') format('truetype');font-style:normal;font-weight:200 800;font-display:swap}
+@font-face{font-family:'JetBrains Mono';src:url('/assets/rodrix-fonts/JetBrainsMono.ttf') format('truetype');font-style:normal;font-weight:100 800;font-display:swap}
+:root{--accent:#00ffff;--accent-dark:#103333;--accent-soft:#123838;--bg:#000;--side:#121212;--card:#1c1c1e;--border:#38383d;--text:#fff;--muted:#b9b9bf;color-scheme:dark}
+body,button,input,select,textarea{font-family:'Plus Jakarta Sans',system-ui,sans-serif}
+code,pre,.console,.val,.vu-db-readout,.st-kpi-val,#recTimer,#recNudgePoint{font-family:'JetBrains Mono',monospace;font-variant-numeric:tabular-nums}
+.sidebar,.mobile-bottom-nav{background:#121212!important;box-shadow:none!important}
+.logo-icon,.btn-main,.gplayer-btn-play,.gplayer-exp-ctrl-play{background:#00ffff!important;color:#001414!important;box-shadow:none!important}
+.nav a.active,.bnav-item.active,.ps-tab-btn.active,.alb-subtab-btn.active,.mx-subtab.active{color:#00ffff!important;background:#123838!important;border-color:#357070!important}
+.nav a,.bnav-item{font-weight:600}.nav a.active i,.bnav-item.active i{color:#00ffff!important}
+.page-head h1{font-size:clamp(21px,2.2vw,30px);letter-spacing:-.035em;line-height:1.2}
+.form-card,.ps-output-card,.ps-title-card,.hifi-track-item,.st-card,.alb-project-card{background:#1c1c1e!important;border-color:#38383d!important;box-shadow:none!important}
+.btn-sec,.icon-btn,.gplayer-exp-ctrl-btn{border-color:#45454a!important;box-shadow:none!important}
+.btn-sec:hover:not(:disabled),.icon-btn:hover:not(:disabled),.gplayer-exp-ctrl-btn:hover:not(:disabled){border-color:#00ffff!important}
+input:focus-visible,textarea:focus-visible,select:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid #00ffff;outline-offset:2px}
+input[type=range],input[type=checkbox],input[type=radio]{accent-color:#00ffff}
+#view-prompt .ps-tab-btn.active,#view-prompt .ps-btn-use,#view-crear .style-final-toggle{border-color:#387070!important;color:#00ffff!important}
+.global-mini-player,.global-player-expanded-card{background:#121212!important;border-color:#38383d!important;box-shadow:0 -3px 16px #0007!important}
+.gplayer-top-fill,.gplayer-top-thumb{background:#00ffff!important}
+@media(max-width:900px){
+ .page-head{gap:10px;margin-bottom:16px}.page-head h1{font-size:23px}
+ .form-card{padding:14px!important}.form-card .field{min-width:0}
+ .form-card input:not([type=checkbox]):not([type=radio]):not([type=range]),.form-card select,.form-card textarea{font-size:16px;max-width:100%;min-width:0}
+ .form-card .btn-main,.form-card .btn-sec,.form-card .icon-btn,.bnav-item,.gplayer-exp-ctrl-btn{min-height:44px;touch-action:manipulation}
+ .bnav-item{min-width:0;letter-spacing:0}.bnav-item span{font-size:10px;white-space:normal;line-height:1.15}
+ .ps-btn-row,.st-card-head,.track .t-actions{flex-wrap:wrap;gap:8px}
+ .st-row-title,.track .t-title{overflow-wrap:anywhere}
+}
+@media(prefers-reduced-motion:reduce){.nav a,.btn-main,.btn-sec,.gplayer-exp-ctrl-btn{transition:none!important}}
+
+</style>
 </head>
 <body>
 <div class="app">
@@ -4033,6 +4087,7 @@ html, body {
               </div>
             </div>
           </div>
+          <div id="productionQualityHost" class="field" style="margin-bottom:10px"></div>
 
           <!-- PRESETS DE CULTO Y LITURGIA -->
           <div class="field">
@@ -6364,6 +6419,7 @@ html, body {
         <div class="gplayer-exp-meta">
           <h2 class="gplayer-exp-title" id="gplayerExpTitle">Selecciona una pista</h2>
           <div class="gplayer-exp-details" id="gplayerExpDetails">Rodrix Master Pro</div>
+          <div class="prod-tech-badge" id="gplayerExpAudioTechBadge" style="display:none"></div>
           <div class="gplayer-exp-tags" id="gplayerExpTags">
             <span class="badge" style="background:rgba(99,102,241,0.2);color:#C7D2FE">Master Studio Pro</span>
           </div>
@@ -6615,6 +6671,9 @@ html, body {
       <button type="button" id="androidDiagExportBtn" onclick="window.GlobalAudioController && window.GlobalAudioController.exportAndroidDiagnostics()" style="display:none;background:rgba(99,102,241,0.16);border:1px solid rgba(129,140,248,0.38);color:#C7D2FE;padding:9px 13px;border-radius:8px;font-size:12px;font-weight:600;align-items:center;justify-content:center;gap:6px;cursor:pointer" title="Exportar reporte sanitizado de diagnóstico de reproducción en segundo plano (sin credenciales ni correos)">
         <i class="ph ph-stethoscope" style="font-size:15px"></i> Diagnóstico reproducción
       </button>
+
+      <div id="profileAudioPrefsHost"></div>
+      <div id="profileAudioDiagHost"></div>
 
       <!-- INFORMACIÓN VERIFICABLE DE VERSIÓN (FUENTE CENTRALIZADA /api/version) -->
       <div class="profile-version-box" id="profileVersionBox" aria-label="Versión de la aplicación">
@@ -7291,6 +7350,9 @@ function showView(viewName) {
   if (viewName === 'crear' && window.RodrixMultiEngine) {
     window.RodrixMultiEngine.load();
   }
+  if (viewName === 'crear' && window.RodrixIntelligentProduction) {
+    window.RodrixIntelligentProduction.load();
+  }
   if (viewName === 'hifi' && window.RodrixHiFi) {
     window.RodrixHiFi.load();
   }
@@ -7391,6 +7453,12 @@ function toggleProfileModal() {
   modal.style.display = opening ? 'flex' : 'none';
   if (opening) {
     loadAppVersionInfo(false);
+    if (window.RodrixIntelligentProduction) {
+      window.RodrixIntelligentProduction.load().then(() => {
+        window.RodrixIntelligentProduction.renderPlaybackPrefsCard('profileAudioPrefsHost');
+        window.RodrixIntelligentProduction.renderAndroidAudioDiagnostics('profileAudioDiagHost');
+      });
+    }
   }
 }
 
@@ -10395,7 +10463,12 @@ function buildGenerationStylePayload(opts = {}) {
     g: typeof gender !== 'undefined' ? gender : 'random',
     ex: finalExclude,
     ly: lyricsToSend.slice(0, 300),
+    pp: window.RodrixIntelligentProduction ? window.RodrixIntelligentProduction.getSelectedProfileId() : 'standard',
   });
+
+  if (window.RodrixIntelligentProduction) {
+    window.RodrixIntelligentProduction.appendToFormData(fd);
+  }
 
   return { fd, finalStyle: userPromptText, styleContext, finalExclude, studioSelPayload, effCfg, signature };
 }
@@ -14630,9 +14703,10 @@ window.GlobalAudioController = (function() {
     }
     // Refrescar metadatos (título, portada, letra) de pistas que estén en la cola sin interrumpir reproducción
     const map = new Map(tracks.map(t => [String(t.id), t]));
-    state.queue = state.queue.map(q => map.get(String(q.id)) || q);
-    state.originalQueue = state.originalQueue.map(q => map.get(String(q.id)) || q);
-    if (state.track && map.has(String(state.track.id))) {
+    const explicitAsset = q => /^\/api\/hifi\/assets\/[^/]+\/stream(?:\?|$)/.test(String(q.audio_url || ''));
+    state.queue = state.queue.map(q => explicitAsset(q) ? q : (map.get(String(q.id)) || q));
+    state.originalQueue = state.originalQueue.map(q => explicitAsset(q) ? q : (map.get(String(q.id)) || q));
+    if (state.track && !explicitAsset(state.track) && map.has(String(state.track.id))) {
       state.track = map.get(String(state.track.id));
     }
     renderQueueUI();
@@ -14952,6 +15026,21 @@ window.GlobalAudioController = (function() {
       const expDet = document.getElementById('gplayerExpDetails');
       if (expTitle) expTitle.textContent = title;
       if (expDet) expDet.textContent = cleanSub || 'Rodrix Master Pro';
+
+      if (window.RodrixIntelligentProduction) {
+        try {
+          const srcUrl = String(t.audio_url || t.url || t.src || t.file_url || '');
+          const fm = srcUrl.match(/\.(wav|flac|mp3|m4a|aac|ogg)(?:\?|$)/i);
+          const tech = { format: t.rodrix_playback_variants ? '' : (fm ? fm[1].toLowerCase() : (t.format || '')), origin: t.engine_requested ? 'Generado con IA' : '' };
+          const br = window.AndroidMediaBridge;
+          if (br && typeof br.getStateJson === 'function') {
+            const ns = JSON.parse(br.getStateJson() || '{}');
+            if (ns.decodedCodec) tech.codec = ns.decodedCodec;
+            if (ns.sampleRateHz) tech.sample_rate = ns.sampleRateHz;
+          }
+          window.RodrixIntelligentProduction.updateAudioTechBadge(tech);
+        } catch (_) {}
+      }
 
       const expTags = document.getElementById('gplayerExpTags');
       if (expTags) {
@@ -15428,9 +15517,10 @@ function initWaveSurfer() {
   return adapter;
 }
 
-function playTrack(t) {
+function playTrack(t, listContext) {
   if (window.GlobalAudioController) {
-    window.GlobalAudioController.playTrack(t);
+    const explicitAsset = t && /^\/api\/hifi\/assets\/[^/]+\/stream(?:\?|$)/.test(String(t.audio_url || ''));
+    window.GlobalAudioController.playTrack(t, Array.isArray(listContext) ? listContext : (explicitAsset ? [t] : null));
   } else {
     currentTrackId = t.id;
   }
@@ -15985,7 +16075,17 @@ const masterIds = ['mWidth','mEq','mLoud'];
 function saveMaster(){ localStorage.setItem('rodrixMaster', JSON.stringify({w:$('mWidth').value, eq:$('mEq').value, loud:$('mLoud').value})); }
 function updateWidthLabel(){ const v = +$('mWidth').value; $('mWidthVal').textContent = v <= 1 ? 'Original' : 'x' + v.toFixed(1); }
 function previewUrl(t){
-  return t.audio_url || '';
+  if (!t) return '';
+  const original = String(t.audio_url || (t.id ? `/api/audio_file/${encodeURIComponent(t.id)}` : ''));
+  // Explicit Hi-Fi A/B and album master URLs must never be replaced.
+  if (/^\/api\/hifi\/assets\/[^/]+\/stream(?:\?|$)/.test(original)) return original;
+  const variants = t.rodrix_playback_variants;
+  if (!variants) return original;
+  const mode = window.RodrixPlaybackMode || variants.mode || 'auto';
+  if (!['auto','original','best_hifi','streaming'].includes(mode)) return original;
+  const selected = String(variants[mode] || original);
+  if (selected === original || /^\/api\/hifi\/assets\/[^/]+\/stream$/.test(selected)) return selected;
+  return original;
 }
 try { const s = JSON.parse(localStorage.getItem('rodrixMaster') || '{}');
   if (s.w) $('mWidth').value = s.w; if (s.eq) $('mEq').value = s.eq; if (s.loud) $('mLoud').value = s.loud; } catch(e){}
@@ -18440,7 +18540,7 @@ if (typeof loadAppVersionInfo === 'function') {
 }
 
 </script>
-<script src="/assets/studio_v3.js?v=3.1.0"></script>
+<script src="/assets/studio_v3.js?v=3.2.0-p2b1"></script>
 <script>
 (function() {
   function bootStudio3() {

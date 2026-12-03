@@ -6,7 +6,11 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
+import android.media.AudioDeviceInfo;
+import android.media.AudioManager;
+import android.media.audiofx.AudioEffect;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
@@ -19,16 +23,22 @@ import android.os.SystemClock;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.OptIn;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.ServiceCompat;
 import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.C;
+import androidx.media3.common.Format;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
+import androidx.media3.common.TrackSelectionParameters;
+import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.HttpDataSource;
+import androidx.media3.exoplayer.DecoderReuseEvaluation;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.analytics.AnalyticsListener;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.session.DefaultMediaNotificationProvider;
 import androidx.media3.session.MediaSession;
@@ -69,10 +79,13 @@ public class RodrixPlaybackService extends MediaSessionService {
     public static final String ACTION_STOP_AND_CLEAR = "com.rodrix.musiccreator.STOP_AND_CLEAR";
     public static final String ACTION_GET_EXTENDED_STATE = "com.rodrix.musiccreator.GET_EXTENDED_STATE";
     public static final String ACTION_REPLACE_QUEUE_KEEPING_CURRENT = "com.rodrix.musiccreator.REPLACE_QUEUE_KEEPING_CURRENT";
+    public static final String ACTION_SET_AUDIO_PREFS = "com.rodrix.musiccreator.SET_AUDIO_PREFS";
 
     public static final String EXTRA_TIMER_MODE = "timer_mode";
     public static final String EXTRA_TIMER_ENDS_AT_MS = "timer_ends_at_ms";
     public static final String EXTRA_QUEUE_JSON = "queue_json";
+    public static final String EXTRA_EXTERNAL_EQ_COMPAT = "external_eq_compat";
+    public static final String EXTRA_DIRECT_AUDIO_MODE = "direct_audio_mode";
 
     public static final String KEY_FOREGROUND_ACTIVE = "foregroundActive";
     public static final String KEY_SLEEP_MODE = "sleepTimerMode";
@@ -86,12 +99,36 @@ public class RodrixPlaybackService extends MediaSessionService {
     public static final String KEY_CONNECTIVITY_TYPE = "connectivityType";
     public static final String KEY_RETRY_COUNT = "retryCount";
     public static final String KEY_STATE_SEQ = "stateSeq";
+    public static final String KEY_AUDIO_SESSION_ID = "audioSessionId";
+    public static final String KEY_AUDIO_EFFECT_STATE = "audioEffectState";
+    public static final String KEY_EXTERNAL_EQ_COMPAT = "externalEqCompat";
+    public static final String KEY_DIRECT_AUDIO_MODE = "directAudioMode";
+    public static final String KEY_AUDIO_OFFLOAD_MODE = "audioOffloadMode";
+    public static final String KEY_OUTPUT_ROUTE = "outputRoute";
+    public static final String KEY_OPEN_BROADCASTS = "openBroadcasts";
+    public static final String KEY_CLOSE_BROADCASTS = "closeBroadcasts";
+    public static final String KEY_DECODED_CODEC = "decodedCodec";
+    public static final String KEY_SAMPLE_RATE_HZ = "sampleRateHz";
+    public static final String KEY_CHANNEL_COUNT = "channelCount";
+
+    private static final String PREFS_AUDIO = "rodrix_audio_experience_prefs";
+    private static final String PREF_KEY_EQ_COMPAT = "external_eq_compat";
+    private static final String PREF_KEY_DIRECT_AUDIO = "direct_audio_mode";
 
     private static final int MAX_TRANSIENT_RETRIES = 3;
     private static final long[] RETRY_BACKOFF_MS = new long[]{1500L, 3500L, 7000L};
 
     private ExoPlayer player;
     private MediaSession mediaSession;
+    private RodrixAudioEffectSessionManager audioEffectSessionManager;
+    private boolean externalEqCompatEnabled = true;
+    private boolean audioEffectDestroying = false;
+    private boolean directAudioMode = false;
+    private String currentAudioOffloadMode = "DISABLED_FOR_EXTERNAL_EQ";
+    private String currentOutputRoute = "DESCONOCIDO";
+    private String currentDecodedCodec = "N/A";
+    private int currentSampleRateHz = 0;
+    private int currentChannelCount = 0;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final AtomicLong stateSeq = new AtomicLong(1L);
 
@@ -243,12 +280,50 @@ public class RodrixPlaybackService extends MediaSessionService {
 
         CookieRedirectSafeDataSource.Factory safeDataSourceFactory = new CookieRedirectSafeDataSource.Factory();
 
+        SharedPreferences audioPrefs = getSharedPreferences(PREFS_AUDIO, Context.MODE_PRIVATE);
+        externalEqCompatEnabled = audioPrefs.getBoolean(PREF_KEY_EQ_COMPAT, true);
+        directAudioMode = audioPrefs.getBoolean(PREF_KEY_DIRECT_AUDIO, false);
+
+        audioEffectSessionManager = new RodrixAudioEffectSessionManager(
+                getPackageName(),
+                (action, sessionId, pkg, contentType) -> {
+                    Intent eqIntent = new Intent(action);
+                    eqIntent.putExtra(AudioEffect.EXTRA_AUDIO_SESSION, sessionId);
+                    eqIntent.putExtra(AudioEffect.EXTRA_PACKAGE_NAME, pkg);
+                    eqIntent.putExtra(AudioEffect.EXTRA_CONTENT_TYPE, contentType);
+                    try {
+                        sendBroadcast(eqIntent);
+                    } catch (RuntimeException failure) {
+                        RodrixPlaybackDiagnostics.getInstance().recordEvent(
+                                "AUDIO_EFFECT_BROADCAST_ERR", failure.getClass().getSimpleName());
+                        throw failure;
+                    }
+                    RodrixPlaybackDiagnostics.getInstance().recordEvent(
+                            "AUDIO_EFFECT_BROADCAST",
+                            action + " sessionId=" + sessionId + " contentType=" + contentType);
+                }
+        );
+        audioEffectSessionManager.setExternalEqCompatEnabled(externalEqCompatEnabled);
+
         player = new ExoPlayer.Builder(this)
                 .setAudioAttributes(audioAttributes, /* handleAudioFocus= */ true)
                 .setHandleAudioBecomingNoisy(true)
                 .setWakeMode(C.WAKE_MODE_NETWORK)
                 .setMediaSourceFactory(new DefaultMediaSourceFactory(safeDataSourceFactory))
                 .build();
+
+        applyAudioOffloadPreference();
+        syncAudioEffectDiagnostics();
+        updateAudioOutputRoute();
+
+        // Anunciar sesión real si ExoPlayer ya asignó un AudioSessionId válido al crearse
+        int initialSessionId = getCurrentExoAudioSessionId();
+        if (RodrixAudioEffectSessionManager.isValidAudioSessionId(initialSessionId)) {
+            audioEffectSessionManager.onAudioSessionIdChanged(initialSessionId);
+            syncAudioEffectDiagnostics();
+        }
+
+        registerAudioAnalyticsListener();
 
         player.addListener(new Player.Listener() {
             @Override
@@ -321,6 +396,11 @@ public class RodrixPlaybackService extends MediaSessionService {
                     audioFocusState = "GRANTED";
                     diag.setAudioFocusState(audioFocusState);
                     pauseReason = "NONE";
+                    if (audioEffectSessionManager != null) {
+                        audioEffectSessionManager.ensureSessionOpenedForPlayback(getCurrentExoAudioSessionId());
+                        syncAudioEffectDiagnostics();
+                    }
+                    updateAudioOutputRoute();
                 }
                 bumpSeq();
             }
@@ -552,7 +632,12 @@ public class RodrixPlaybackService extends MediaSessionService {
         mainHandler.removeCallbacks(sleepTimerRunnable);
         mainHandler.removeCallbacks(transientRetryRunnable);
         unregisterConnectivityMonitor();
+        audioEffectDestroying = true;
 
+        if (audioEffectSessionManager != null) {
+            audioEffectSessionManager.onPlayerReleased();
+            syncAudioEffectDiagnostics();
+        }
         if (mediaSession != null) {
             mediaSession.getPlayer().release();
             mediaSession.release();
@@ -824,7 +909,176 @@ public class RodrixPlaybackService extends MediaSessionService {
         b.putString(KEY_CONNECTIVITY_TYPE, connectivityType);
         b.putInt(KEY_RETRY_COUNT, transientRetryCount);
         b.putLong(KEY_STATE_SEQ, stateSeq.get());
+        b.putInt(KEY_AUDIO_SESSION_ID, audioEffectSessionManager != null ? audioEffectSessionManager.getKnownSessionId() : 0);
+        b.putString(KEY_AUDIO_EFFECT_STATE, audioEffectSessionManager != null ? audioEffectSessionManager.getSessionStateLabel() : "WAITING_VALID_SESSION");
+        b.putBoolean(KEY_EXTERNAL_EQ_COMPAT, externalEqCompatEnabled);
+        b.putBoolean(KEY_DIRECT_AUDIO_MODE, directAudioMode);
+        b.putString(KEY_AUDIO_OFFLOAD_MODE, currentAudioOffloadMode);
+        b.putString(KEY_OUTPUT_ROUTE, currentOutputRoute);
+        b.putInt(KEY_OPEN_BROADCASTS, audioEffectSessionManager != null ? audioEffectSessionManager.getOpenBroadcastCount() : 0);
+        b.putInt(KEY_CLOSE_BROADCASTS, audioEffectSessionManager != null ? audioEffectSessionManager.getCloseBroadcastCount() : 0);
+        b.putString(KEY_DECODED_CODEC, currentDecodedCodec);
+        b.putInt(KEY_SAMPLE_RATE_HZ, currentSampleRateHz);
+        b.putInt(KEY_CHANNEL_COUNT, currentChannelCount);
         return b;
+    }
+
+    @OptIn(markerClass = UnstableApi.class)
+    private int getCurrentExoAudioSessionId() {
+        if (player == null) return 0;
+        try {
+            int sid = player.getAudioSessionId();
+            return sid == C.AUDIO_SESSION_ID_UNSET ? 0 : Math.max(0, sid);
+        } catch (Throwable ignored) {
+            return 0;
+        }
+    }
+
+    /**
+     * Configura AudioOffloadPreferences en Media3 ExoPlayer:
+     * Cuando la compatibilidad con ecualizadores externos (Poweramp EQ, Wavelet, EQ sistema)
+     * está habilitada, desactiva Audio Offload para garantizar paso por AudioFlinger/PCM
+     * donde los efectos AudioEffect pueden engancharse de forma estándar.
+     */
+    @OptIn(markerClass = UnstableApi.class)
+    private void applyAudioOffloadPreference() {
+        if (player == null) return;
+        try {
+            int offloadMode = (externalEqCompatEnabled || !directAudioMode)
+                    ? TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
+                    : TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED;
+            TrackSelectionParameters.AudioOffloadPreferences offloadPrefs =
+                    new TrackSelectionParameters.AudioOffloadPreferences.Builder()
+                            .setAudioOffloadMode(offloadMode)
+                            .setIsGaplessSupportRequired(false)
+                            .setIsSpeedChangeSupportRequired(false)
+                            .build();
+            player.setTrackSelectionParameters(
+                    player.getTrackSelectionParameters()
+                            .buildUpon()
+                            .setAudioOffloadPreferences(offloadPrefs)
+                            .build()
+            );
+            currentAudioOffloadMode = externalEqCompatEnabled ? "DISABLED_FOR_EXTERNAL_EQ"
+                    : (directAudioMode ? "REQUESTED_DIRECT_PREF" : "DISABLED_STANDARD");
+            RodrixPlaybackDiagnostics.getInstance().recordEvent("AUDIO_OFFLOAD", currentAudioOffloadMode);
+        } catch (Throwable t) {
+            currentAudioOffloadMode = "DEFAULT_FALLBACK";
+            RodrixPlaybackDiagnostics.getInstance().recordEvent("AUDIO_OFFLOAD_ERR", t.getClass().getSimpleName());
+        }
+    }
+
+    @OptIn(markerClass = UnstableApi.class)
+    private void registerAudioAnalyticsListener() {
+        if (player == null) return;
+        player.addAnalyticsListener(new AnalyticsListener() {
+            @Override
+            public void onAudioSessionIdChanged(@NonNull EventTime eventTime, int audioSessionId) {
+                if (audioEffectDestroying) return;
+                int cleanId = (audioSessionId == C.AUDIO_SESSION_ID_UNSET) ? 0 : audioSessionId;
+                if (audioEffectSessionManager != null) {
+                    audioEffectSessionManager.onAudioSessionIdChanged(cleanId);
+                }
+                syncAudioEffectDiagnostics();
+                updateAudioOutputRoute();
+                bumpSeq();
+            }
+
+            @Override
+            public void onAudioInputFormatChanged(
+                    @NonNull EventTime eventTime,
+                    @NonNull Format format,
+                    @Nullable DecoderReuseEvaluation decoderReuseEvaluation
+            ) {
+                currentDecodedCodec = (format.codecs != null && !format.codecs.isEmpty())
+                        ? format.codecs
+                        : (format.sampleMimeType != null ? format.sampleMimeType : "N/A");
+                currentSampleRateHz = Math.max(0, format.sampleRate);
+                currentChannelCount = Math.max(0, format.channelCount);
+                RodrixPlaybackDiagnostics.getInstance().updateAudioFormat(
+                        format.sampleMimeType,
+                        currentDecodedCodec,
+                        currentSampleRateHz,
+                        currentChannelCount,
+                        Math.max(0, format.bitrate)
+                );
+                bumpSeq();
+            }
+        });
+    }
+
+    private void syncAudioEffectDiagnostics() {
+        if (audioEffectSessionManager == null) return;
+        RodrixPlaybackDiagnostics.getInstance().updateAudioEffectState(
+                audioEffectSessionManager.getKnownSessionId(),
+                audioEffectSessionManager.getSessionStateLabel(),
+                externalEqCompatEnabled,
+                directAudioMode,
+                audioEffectSessionManager.getOpenBroadcastCount(),
+                audioEffectSessionManager.getCloseBroadcastCount(),
+                audioEffectSessionManager.getLastBroadcastAction(),
+                currentAudioOffloadMode
+        );
+    }
+
+    private void updateAudioOutputRoute() {
+        String route = "ALTAVOZ";
+        try {
+            AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            if (am != null) {
+                AudioDeviceInfo[] outputs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS);
+                boolean hasUsb = false;
+                boolean hasBt = false;
+                boolean hasWired = false;
+                for (AudioDeviceInfo dev : outputs) {
+                    int t = dev.getType();
+                    if (t == AudioDeviceInfo.TYPE_USB_DEVICE
+                            || t == AudioDeviceInfo.TYPE_USB_HEADSET
+                            || t == AudioDeviceInfo.TYPE_USB_ACCESSORY) {
+                        hasUsb = true;
+                    } else if (t == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+                            || t == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+                            || (Build.VERSION.SDK_INT >= 31 && (t == AudioDeviceInfo.TYPE_BLE_HEADSET || t == AudioDeviceInfo.TYPE_BLE_SPEAKER))) {
+                        hasBt = true;
+                    } else if (t == AudioDeviceInfo.TYPE_WIRED_HEADPHONES
+                            || t == AudioDeviceInfo.TYPE_WIRED_HEADSET
+                            || t == AudioDeviceInfo.TYPE_LINE_ANALOG) {
+                        hasWired = true;
+                    }
+                }
+                if (hasUsb) route = "DAC_USB";
+                else if (hasBt) route = "BLUETOOTH";
+                else if (hasWired) route = "AURICULARES_CABLE";
+                else route = "ALTAVOZ";
+            }
+        } catch (Throwable ignored) {
+            route = "DESCONOCIDO";
+        }
+        currentOutputRoute = route;
+        RodrixPlaybackDiagnostics.getInstance().setOutputRoute(route, null);
+    }
+
+    private void applyUserAudioPrefs(boolean eqCompat, boolean directMode) {
+        externalEqCompatEnabled = eqCompat;
+        directAudioMode = directMode;
+        try {
+            getSharedPreferences(PREFS_AUDIO, Context.MODE_PRIVATE)
+                    .edit()
+                    .putBoolean(PREF_KEY_EQ_COMPAT, eqCompat)
+                    .putBoolean(PREF_KEY_DIRECT_AUDIO, directMode)
+                    .apply();
+        } catch (Throwable ignored) {
+        }
+        applyAudioOffloadPreference();
+        if (audioEffectSessionManager != null) {
+            audioEffectSessionManager.setExternalEqCompatEnabled(eqCompat);
+            if (eqCompat) {
+                audioEffectSessionManager.ensureSessionOpenedForPlayback(getCurrentExoAudioSessionId());
+            }
+        }
+        syncAudioEffectDiagnostics();
+        updateAudioOutputRoute();
+        bumpSeq();
     }
 
     private class RodrixSessionCallback implements MediaSession.Callback {
@@ -840,6 +1094,7 @@ public class RodrixPlaybackService extends MediaSessionService {
                     .add(new SessionCommand(ACTION_STOP_AND_CLEAR, Bundle.EMPTY))
                     .add(new SessionCommand(ACTION_GET_EXTENDED_STATE, Bundle.EMPTY))
                     .add(new SessionCommand(ACTION_REPLACE_QUEUE_KEEPING_CURRENT, Bundle.EMPTY))
+                    .add(new SessionCommand(ACTION_SET_AUDIO_PREFS, Bundle.EMPTY))
                     .build();
             return new MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                     .setAvailableSessionCommands(sessionCommands)
@@ -865,6 +1120,14 @@ public class RodrixPlaybackService extends MediaSessionService {
                 return Futures.immediateFuture(new SessionResult(SessionResult.RESULT_SUCCESS, buildExtendedStateBundle()));
             }
             if (ACTION_GET_EXTENDED_STATE.equals(customCommand.customAction)) {
+                updateAudioOutputRoute();
+                syncAudioEffectDiagnostics();
+                return Futures.immediateFuture(new SessionResult(SessionResult.RESULT_SUCCESS, buildExtendedStateBundle()));
+            }
+            if (ACTION_SET_AUDIO_PREFS.equals(customCommand.customAction)) {
+                boolean eq = args.getBoolean(EXTRA_EXTERNAL_EQ_COMPAT, externalEqCompatEnabled);
+                boolean direct = args.getBoolean(EXTRA_DIRECT_AUDIO_MODE, directAudioMode);
+                applyUserAudioPrefs(eq, direct);
                 return Futures.immediateFuture(new SessionResult(SessionResult.RESULT_SUCCESS, buildExtendedStateBundle()));
             }
             if (ACTION_STOP_AND_CLEAR.equals(customCommand.customAction)) {
@@ -876,6 +1139,10 @@ public class RodrixPlaybackService extends MediaSessionService {
                 lastErrorCode = "";
                 lastErrorMessage = "";
                 pauseReason = "STOP_AND_CLEAR";
+                if (audioEffectSessionManager != null) {
+                    audioEffectSessionManager.onPlayerReleased();
+                    syncAudioEffectDiagnostics();
+                }
                 if (player != null) {
                     player.stop();
                     player.clearMediaItems();

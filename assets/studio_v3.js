@@ -438,6 +438,7 @@
           </div>` : ''}
         </div>
 
+        <div id="hifiAdaptiveHost"></div>
         <!-- Versiones disponibles + Subir Audio Original de Usuario + WAV UdioAPI -->
         <div class="st-card" style="margin-bottom:14px">
           <div class="st-card-head">
@@ -603,6 +604,9 @@
         </div>
       `;
 
+      if (window.RodrixIntelligentProduction) {
+        window.RodrixIntelligentProduction.renderHifiOptimizeCard(detail, selectedTrackId, () => inspectTrack(selectedTrackId));
+      }
       if (an) {
         drawWaveformCanvas('hifiWaveformCanvas', an.waveform_peaks || []);
         drawSpectrumCanvas('hifiSpectrumCanvas', an.spectrum_bins || []);
@@ -1538,7 +1542,7 @@
             </div>
           </div>
           <button type="button" class="btn-sec" onclick="window.RodrixAlbumStudio.savePlaybackPrefs()"><i class="ph ph-floppy-disk"></i> Guardar preferencias de reproducción</button>
-          <p style="font-size:11px;color:#64748B;margin:8px 0 0">En Android APK 2.1.0 (Media3), la reproducción continua ordenada y repetición están soportadas nativamente; el crossfade en vivo entre pistas requiere procesamiento continuo web/masterizado.</p>
+          <p style="font-size:11px;color:#64748B;margin:8px 0 0">En Android APK 2.2.0 (Media3), la reproducción continua ordenada y repetición están soportadas nativamente; el crossfade en vivo entre pistas requiere procesamiento continuo web/masterizado.</p>
         </div>
       `;
     }
@@ -2194,6 +2198,409 @@
   // ========================================================================
   // 7. RODRIX MULTI-ENGINE — SELECTOR, COMPATIBILIDAD, COSTOS Y COMPARADOR
   // ========================================================================
+  // ========================================================================
+  // 2b. RODRIX INTELLIGENT PRODUCTION (v3.2.0) — CALIDAD DE PRODUCCIÓN,
+  //     OPTIMIZACIÓN SONORA AUTOMÁTICA, HI-FI OPTIMIZE, AUDIO TÉCNICO Y EQ EXTERNO
+  // ========================================================================
+  window.RodrixIntelligentProduction = (function () {
+    let profiles = [];
+    let prefs = { default_profile: 'hifi_natural', auto_optimize: true, playback_mode: 'auto', direct_audio_mode: false, external_eq_compat: true };
+    let selected = 'hifi_natural';
+    let autoOptimize = true;
+    let loaded = false;
+    let loading = false;
+    let saveTimer = null;
+
+    const PLAYBACK_MODES = [
+      ['auto', 'Automático'],
+      ['original', 'Original'],
+      ['best_hifi', 'Hi-Fi optimizado'],
+      ['streaming', 'Streaming'],
+    ];
+
+    function getProfile(pid) {
+      return profiles.find((p) => p.id === pid) || null;
+    }
+
+    function bridge() {
+      try {
+        const b = window.AndroidMediaBridge;
+        if (b && typeof b.isAvailable === 'function' && b.isAvailable()) return b;
+      } catch (_) {}
+      return null;
+    }
+
+    async function load(force = false) {
+      if (loading) return;
+      if (loaded && !force) {
+        renderSelector();
+        return;
+      }
+      loading = true;
+      try {
+        const res = await apiJson('/api/production/profiles');
+        profiles = res.profiles || [];
+        prefs = Object.assign(prefs, res.preferences || {});
+        window.RodrixPlaybackMode = prefs.playback_mode;
+        selected = getProfile(prefs.default_profile) ? prefs.default_profile : (res.default_profile || 'hifi_natural');
+        autoOptimize = Boolean(prefs.auto_optimize);
+        loaded = true;
+        syncNativeAudioPrefs();
+        renderSelector();
+      } catch (err) {
+        const host = byId('productionQualityHost');
+        if (host) {
+          host.innerHTML = `<div class="me-warn-banner danger"><i class="ph ph-warning-circle"></i> No se pudieron cargar los perfiles de calidad: ${escHtml(err.message)}</div>`;
+        }
+      } finally {
+        loading = false;
+      }
+    }
+
+    function renderSelector() {
+      const host = byId('productionQualityHost');
+      if (!host) return;
+      const prof = getProfile(selected);
+      if (!prof) {
+        host.innerHTML = '';
+        return;
+      }
+      host.innerHTML = `
+        <div class="prod-card" id="prodQualityCard">
+          <div class="prod-head">
+            <label class="label" for="prodProfileSelect" style="margin:0"><i class="ph ph-sliders-horizontal" style="color:#34D399"></i> Calidad de Producción</label>
+            <select id="prodProfileSelect" class="prod-select" onchange="window.RodrixIntelligentProduction.selectProfile(this.value)">
+              ${profiles.map((p) => `<option value="${escHtml(p.id)}" ${p.id === selected ? 'selected' : ''}>${escHtml(p.name)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="prod-type">${escHtml(prof.production_type || '')}</div>
+          <div class="prod-desc">${escHtml(prof.short_desc || '')}</div>
+          <ul class="prod-highlights">
+            ${(prof.highlights || []).slice(0, 3).map((h) => `<li>${escHtml(h)}</li>`).join('')}
+          </ul>
+          <label class="prod-toggle">
+            <input type="checkbox" id="prodAutoOptimizeChk" ${autoOptimize ? 'checked' : ''} onchange="window.RodrixIntelligentProduction.setAutoOptimize(this.checked)">
+            <span><strong>Optimización sonora automática</strong> · analiza el resultado y aplica correcciones conservadoras solo si hacen falta (0 créditos extra, el original siempre se conserva).</span>
+          </label>
+          ${prof.motor_limitation_note ? `<div class="prod-note"><i class="ph ph-info"></i> ${escHtml(prof.motor_limitation_note)}</div>` : ''}
+        </div>`;
+    }
+
+    function selectProfile(pid) {
+      if (!getProfile(pid)) return;
+      selected = pid;
+      const prof = getProfile(pid);
+      // El auto-optimize del perfil sólo se aplica si el usuario cambia a un perfil con otro default
+      autoOptimize = Boolean(prof.auto_optimize_default);
+      renderSelector();
+      schedulePersist();
+      if (typeof window.scheduleStyleFinalPreview === 'function') {
+        try { window.scheduleStyleFinalPreview(true); } catch (_) {}
+      }
+    }
+
+    function setAutoOptimize(v) {
+      autoOptimize = Boolean(v);
+      schedulePersist();
+    }
+
+    function schedulePersist() {
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(persist, 350);
+    }
+
+    async function persist(extra = {}) {
+      const body = Object.assign({
+        default_profile: selected,
+        auto_optimize: autoOptimize,
+      }, extra);
+      try {
+        const res = await apiJson('/api/production/preferences', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        if (res && res.preferences) prefs = Object.assign(prefs, res.preferences);
+      } catch (_) {}
+    }
+
+    function getSelectedProfileId() { return selected; }
+    function getAutoOptimize() { return autoOptimize; }
+
+    function appendToFormData(fd) {
+      if (!fd) return;
+      fd.set('production_profile', selected || 'standard');
+      fd.set('auto_optimize_audio', autoOptimize ? 'true' : 'false');
+    }
+
+    // ---------- Reproducción: Direct Audio + EQ externo ----------
+    function syncNativeAudioPrefs() {
+      const b = bridge();
+      if (!b) return;
+      try {
+        if (typeof b.setExternalEqCompatibility === 'function') b.setExternalEqCompatibility(Boolean(prefs.external_eq_compat));
+        if (typeof b.setDirectAudioMode === 'function') b.setDirectAudioMode(Boolean(prefs.direct_audio_mode));
+      } catch (_) {}
+    }
+
+    function setExternalEq(v) {
+      prefs.external_eq_compat = Boolean(v);
+      persist({ external_eq_compat: prefs.external_eq_compat });
+      syncNativeAudioPrefs();
+    }
+
+    function setDirectAudio(v) {
+      prefs.direct_audio_mode = Boolean(v);
+      persist({ direct_audio_mode: prefs.direct_audio_mode });
+      syncNativeAudioPrefs();
+    }
+
+    async function setPlaybackMode(m) {
+      const select = byId('prodPlaybackMode');
+      if (!PLAYBACK_MODES.some(([v]) => v === m)) return;
+      if (select) select.disabled = true;
+      try {
+        const res = await apiJson('/api/production/preferences', {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ playback_mode: m }),
+        });
+        if (!res || !res.preferences || res.preferences.playback_mode !== m) throw new Error('Preferencia no confirmada');
+        prefs = Object.assign(prefs, res.preferences);
+        window.RodrixPlaybackMode = m;
+        toast('Modo guardado. Se aplica al iniciar una nueva reproducción o cola.', 'ok');
+      } catch (err) {
+        toast('No se pudo guardar el modo de reproducción.', 'error');
+      } finally {
+        if (select) { select.value = prefs.playback_mode; select.disabled = false; }
+      }
+    }
+
+    function renderPlaybackPrefsCard(hostId) {
+      const host = byId(hostId);
+      if (!host) return;
+      const inApk = Boolean(bridge());
+      host.innerHTML = `
+        <div class="prod-card">
+          <div class="prod-head"><strong><i class="ph ph-headphones" style="color:#818CF8"></i> Reproducción Hi-Fi</strong></div>
+          <div class="prod-row">
+            <label class="label" for="prodPlaybackMode" style="margin:0">Modo de reproducción</label>
+            <select id="prodPlaybackMode" class="prod-select" onchange="window.RodrixIntelligentProduction.setPlaybackMode(this.value)">
+              ${PLAYBACK_MODES.map(([v, l]) => `<option value="${v}" ${prefs.playback_mode === v ? 'selected' : ''}>${l}</option>`).join('')}
+            </select>
+          </div>
+          <div class="prod-note">El modo se aplica a nuevas reproducciones. Si no hay un master aprobado o una copia streaming registrada, se usa el original. Las colas Android ya cargadas conservan sus archivos.</div>
+          <label class="prod-toggle">
+            <input type="checkbox" ${prefs.direct_audio_mode ? 'checked' : ''} onchange="window.RodrixIntelligentProduction.setDirectAudio(this.checked)">
+            <span><strong>Direct Audio</strong> · reduce procesamiento propio de la app. No garantiza reproducción bit-perfect: el mezclador de Android y los ecualizadores externos pueden seguir actuando.</span>
+          </label>
+          <label class="prod-toggle">
+            <input type="checkbox" ${prefs.external_eq_compat ? 'checked' : ''} onchange="window.RodrixIntelligentProduction.setExternalEq(this.checked)">
+            <span><strong>Compatibilidad con ecualizadores externos (Poweramp EQ)</strong> · anuncia la sesión de audio real y desactiva Audio Offload${inApk ? '' : ' (aplica dentro de la APK Android)'}.</span>
+          </label>
+        </div>`;
+    }
+
+    // ---------- Insignia técnica de audio (reproductor expandido) ----------
+    function updateAudioTechBadge(info) {
+      const el = byId('gplayerExpAudioTechBadge');
+      if (!el) return;
+      if (!info || (!info.format && !info.codec)) {
+        el.style.display = 'none';
+        el.textContent = '';
+        return;
+      }
+      const parts = [];
+      if (info.format) parts.push(String(info.format).toUpperCase());
+      if (info.codec && String(info.codec).toLowerCase() !== String(info.format || '').toLowerCase()) parts.push(info.codec);
+      if (info.sample_rate) parts.push(`${(Number(info.sample_rate) / 1000).toFixed(1).replace(/\.0$/, '')} kHz`);
+      if (info.bit_depth) parts.push(`${info.bit_depth}-bit`);
+      if (info.bitrate) parts.push(`${Math.round(Number(info.bitrate) / 1000)} kbps`);
+      if (info.origin) parts.push(info.origin);
+      el.textContent = parts.join(' · ');
+      el.title = 'Datos técnicos reales del archivo en reproducción. No implica salida bit-perfect.';
+      el.style.display = parts.length ? 'inline-flex' : 'none';
+    }
+
+    // ---------- Rodrix Hi-Fi: Optimizar calidad sonora ----------
+    function fmtNum(v, d = 1, unit = '') {
+      if (v === null || v === undefined || Number.isNaN(Number(v))) return 'N/D';
+      return `${Number(v).toFixed(d)}${unit}`;
+    }
+
+    function metricRow(label, b, a, d, unit) {
+      return `<tr><td>${escHtml(label)}</td><td>${fmtNum(b, d, unit)}</td><td>${a === undefined ? '—' : fmtNum(a, d, unit)}</td></tr>`;
+    }
+
+    function renderHifiOptimizeCard(det, trackId, refresh) {
+      const host = byId('hifiAdaptiveHost');
+      if (!host || !det) return;
+      const run = det.adaptive_run || null;
+      const profs = det.production_profiles || profiles || [];
+      const curProf = (run && run.production_profile) || selected || 'hifi_natural';
+      const before = run && run.before_analysis && run.before_analysis.base ? run.before_analysis.base : null;
+      const after = run && run.after_analysis && run.after_analysis.base ? run.after_analysis.base : null;
+      const diag = run && run.before_analysis && run.before_analysis.diagnosis ? run.before_analysis.diagnosis : null;
+      const pref = (run && run.user_preferred_version) || 'recommended';
+      const hasOpt = Boolean(run && run.optimized_asset_id);
+
+      host.innerHTML = `
+        <div class="st-card prod-hifi-card" style="margin-bottom:14px">
+          <div class="st-card-head">
+            <h3><i class="ph ph-magic-wand" style="color:#34D399"></i> Optimizar calidad sonora</h3>
+            <span class="st-pill emerald">0 créditos · el original no se modifica</span>
+          </div>
+          <p class="prod-desc" style="margin:0 0 10px">Analiza el espectro, el estéreo y los transitorios agudos de esta canción y aplica solo correcciones conservadoras si son necesarias. Si el resultado no mejora, se conserva el original.</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <select id="hifiOptProfile" class="prod-select">
+              ${profs.map((p) => `<option value="${escHtml(p.id)}" ${p.id === curProf ? 'selected' : ''}>${escHtml(p.name)}</option>`).join('')}
+            </select>
+            <button type="button" class="btn-main" id="hifiOptimizeBtn" style="padding:9px 15px;font-size:12.5px">
+              <i class="ph ph-sparkle"></i> Optimizar calidad sonora
+            </button>
+            <span id="hifiOptStatus" class="prod-status"></span>
+          </div>
+          ${run ? `
+          <div class="prod-result">
+            <div class="prod-result-msg"><i class="ph ph-${run.decision === 'optimized' ? 'check-circle' : 'shield-check'}"></i> ${escHtml(run.status_message || '')}</div>
+            ${diag && diag.summary_message ? `<div class="prod-note">${escHtml(diag.summary_message)}</div>` : ''}
+            ${diag && (diag.findings || []).filter((f) => f.severity && !['ok','info'].includes(f.severity)).slice(0, 4).map((f) => `<div class="prod-note"><i class="ph ph-warning"></i> ${escHtml(f.label || f.code)}: ${escHtml(f.detail || '')}</div>`).join('') || ''}
+            ${before ? `
+            <table class="prod-table">
+              <thead><tr><th>Medición real</th><th>Original</th><th>${hasOpt && after ? 'Optimizado' : 'Optimizado'}</th></tr></thead>
+              <tbody>
+                ${metricRow('Loudness (LUFS)', before.integrated_lufs, hasOpt && after ? after.integrated_lufs : undefined, 1, '')}
+                ${metricRow('True Peak (dBTP)', before.true_peak_dbtp, hasOpt && after ? after.true_peak_dbtp : undefined, 1, '')}
+                ${metricRow('Rango dinámico (dB)', before.dynamic_range_db, hasOpt && after ? after.dynamic_range_db : undefined, 1, '')}
+                ${metricRow('Correlación estéreo', before.stereo_correlation, hasOpt && after ? after.stereo_correlation : undefined, 2, '')}
+              </tbody>
+            </table>` : ''}
+            <div class="prod-ab">
+              <span class="prod-ab-label">Versión preferida:</span>
+              <button type="button" class="prod-pill ${pref === 'original' ? 'active' : ''}" data-pref="original">Preferir original</button>
+              <button type="button" class="prod-pill ${pref === 'optimized' ? 'active' : ''}" data-pref="optimized" ${hasOpt ? '' : 'disabled'}>Preferir versión optimizada</button>
+              <button type="button" class="prod-pill ${pref === 'recommended' ? 'active' : ''}" data-pref="recommended">Restaurar recomendada</button>
+            </div>
+            <div class="prod-note">Recomendación del análisis: <strong>${run.recommended_version === 'optimized' ? 'versión optimizada' : 'original'}</strong>. La comparación A/B usa volumen compensado (LUFS-matched) cuando ambas versiones existen.</div>
+          </div>` : ''}
+        </div>`;
+
+      const btn = byId('hifiOptimizeBtn');
+      if (btn) {
+        btn.addEventListener('click', async () => {
+          const profSel = byId('hifiOptProfile');
+          const st = byId('hifiOptStatus');
+          btn.disabled = true;
+          if (st) st.innerHTML = '<i class="ph ph-spinner spinning"></i> Analizando y optimizando…';
+          try {
+            const res = await apiJson(`/api/hifi/tracks/${encodeURIComponent(trackId)}/optimize`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ profile_id: profSel ? profSel.value : curProf }),
+            });
+            toast((res.run && res.run.status_message) || 'Análisis completado.', 'ok');
+            if (typeof loadLibrary === 'function') await loadLibrary();
+            if (typeof refresh === 'function') await refresh();
+          } catch (err) {
+            if (st) st.textContent = '';
+            toast(`No se pudo optimizar: ${err.message}`, 'error');
+            btn.disabled = false;
+          }
+        });
+      }
+      host.querySelectorAll('.prod-pill[data-pref]').forEach((b) => {
+        b.addEventListener('click', async () => {
+          try {
+            await apiJson(`/api/hifi/tracks/${encodeURIComponent(trackId)}/preferred-version`, {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ preference: b.getAttribute('data-pref') }),
+            });
+            toast('Preferencia de versión guardada.', 'ok');
+            if (typeof loadLibrary === 'function') await loadLibrary();
+            if (typeof refresh === 'function') await refresh();
+          } catch (err) {
+            toast(`No se pudo guardar: ${err.message}`, 'error');
+          }
+        });
+      });
+    }
+
+    // ---------- Mi Perfil: diagnóstico de audio Android ----------
+    function renderAndroidAudioDiagnostics(hostId) {
+      const host = byId(hostId);
+      if (!host) return;
+      const b = bridge();
+      if (!b || typeof b.getAudioDiagnosticsJson !== 'function') {
+        let instVer = '';
+        try { if (window.AndroidMediaBridge && typeof window.AndroidMediaBridge.getBridgeStatusJson === 'function') { instVer = (JSON.parse(window.AndroidMediaBridge.getBridgeStatusJson() || '{}').apkVersionName) || ''; } } catch (_) {}
+        host.innerHTML = `<div class="prod-note"><i class="ph ph-info"></i> El diagnóstico de audio nativo (AudioSessionId, AudioEffect, Offload, ruta de salida) está disponible dentro de la APK Android 2.2.0 o superior.</div>${apkUpdateNoticeHtml(instVer)}`;
+        return;
+      }
+      let d = {};
+      try { d = JSON.parse(b.getAudioDiagnosticsJson() || '{}'); } catch (_) {}
+      let st = {};
+      try { st = JSON.parse(b.getStateJson() || '{}'); } catch (_) {}
+      const rows = [
+        ['AudioSessionId', st.audioSessionId],
+        ['Estado AudioEffect', st.audioEffectState],
+        ['Broadcasts OPEN / CLOSE', `${st.openBroadcasts ?? 0} / ${st.closeBroadcasts ?? 0}`],
+        ['Compatibilidad EQ externo', st.externalEqCompat ? 'Activada' : 'Desactivada'],
+        ['Direct Audio', st.directAudioMode ? 'Activado' : 'Desactivado'],
+        ['Audio Offload', st.audioOffloadMode],
+        ['Ruta de salida', st.outputRoute],
+        ['Códec decodificado', st.decodedCodec || 'N/D'],
+        ['Frecuencia / Canales', `${st.sampleRateHz || 0} Hz / ${st.channelCount || 0}`],
+      ];
+      host.innerHTML = `
+        <div class="prod-card">
+          <div class="prod-head"><strong><i class="ph ph-waveform" style="color:#34D399"></i> Diagnóstico de audio Android</strong></div>
+          <table class="prod-table"><tbody>${rows.map(([k, v]) => `<tr><td>${escHtml(k)}</td><td>${escHtml(v === undefined || v === null || v === '' ? 'N/D' : v)}</td></tr>`).join('')}</tbody></table>
+          <div class="prod-note"><i class="ph ph-info"></i> Que Poweramp Equalizer modifique el sonido solo puede confirmarse escuchando en el teléfono. Este panel muestra que la sesión de audio fue anunciada, no el efecto audible.</div>
+          <div style="display:flex;gap:7px;margin-top:8px">
+            <button type="button" class="btn-sec" style="padding:5px 10px;font-size:11.5px" id="prodDiagCopy"><i class="ph ph-copy"></i> Copiar</button>
+            <button type="button" class="btn-sec" style="padding:5px 10px;font-size:11.5px" id="prodDiagExport"><i class="ph ph-export"></i> Exportar</button>
+          </div>
+        </div>`;
+      const cp = byId('prodDiagCopy');
+      if (cp) cp.addEventListener('click', async () => {
+        try {
+          const txt = typeof b.getDiagnosticsReport === 'function' ? b.getDiagnosticsReport() : JSON.stringify(rows);
+          await navigator.clipboard.writeText(txt);
+          toast('Diagnóstico copiado.', 'ok');
+        } catch (_) { toast('No se pudo copiar.', 'error'); }
+      });
+      const ex = byId('prodDiagExport');
+      if (ex) ex.addEventListener('click', () => { try { b.exportDiagnosticsReport(); } catch (_) {} });
+    }
+
+    function apkUpdateNoticeHtml(installedVersionName) {
+      const v = String(installedVersionName || '').trim();
+      if (!v) return '';
+      const parts = v.split('.').map((x) => parseInt(x, 10) || 0);
+      const older = parts[0] < 2 || (parts[0] === 2 && parts[1] < 2);
+      if (!older) return '';
+      return `<div class="prod-note" style="margin-top:6px"><i class="ph ph-download-simple"></i> Hay una APK nueva (2.2.0) con compatibilidad mejorada para ecualizadores externos. <a href="/api/download/apk" style="color:#34D399">Descargar actualización</a></div>`;
+    }
+
+    return {
+      load,
+      selectProfile,
+      setAutoOptimize,
+      getSelectedProfileId,
+      getAutoOptimize,
+      appendToFormData,
+      setExternalEq,
+      setDirectAudio,
+      setPlaybackMode,
+      renderPlaybackPrefsCard,
+      updateAudioTechBadge,
+      renderHifiOptimizeCard,
+      renderAndroidAudioDiagnostics,
+      apkUpdateNoticeHtml,
+      getPrefs: () => Object.assign({}, prefs),
+    };
+  })();
+
   window.RodrixMultiEngine = (function () {
     let catalog = [];
     let defaultEngineId = 'udio_suno_v6';

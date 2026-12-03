@@ -10,9 +10,8 @@ android {
         applicationId "com.rodrix.musiccreator"
         minSdk 24
         targetSdk 35
-        versionCode 3
-        versionName "2.1.0"
-
+        versionCode 5
+        versionName "2.3.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -22,6 +21,9 @@ android {
 
     buildTypes {
         release {
+            // Conserva exactamente el certificado de firma existente de la APK 2.1.0
+            // para permitir actualización directa sobre instalaciones previas sin pérdida de datos.
+            signingConfig signingConfigs.debug
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }

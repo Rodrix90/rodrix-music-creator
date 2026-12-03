@@ -194,7 +194,8 @@ def probe_audio_metadata(file_path: str) -> Dict[str, Any]:
     codec = str(st.get("codec_name") or "").lower()
     raw_fmt = str(fmt_info.get("format_name") or "").split(",")[0].lower()
     ext = os.path.splitext(file_path)[1].lower().lstrip(".")
-    fmt = ext or raw_fmt or codec
+    # Container/codec comes from FFprobe, not the cache filename or .part suffix.
+    fmt = {"mov": "m4a", "matroska": "mka", "asf": "wma"}.get(raw_fmt, raw_fmt) or codec or ext
 
     sample_rate = int(st.get("sample_rate") or 0)
     channels = int(st.get("channels") or 0)
@@ -291,7 +292,7 @@ def _measure_ebur128_and_astats(file_path: str) -> Dict[str, Any]:
         s = line.strip()
         if "Overall" in s:
             in_overall = True
-        m_rms = re.search(r"RMS level dB:\s*([-\d\.]+)", s)
+        m_rms = re.search(r"RMS level dB:\s*(-?\d+(?:\.\d+)?)", s)
         if m_rms:
             val = float(m_rms.group(1))
             if not math.isinf(val) and not math.isnan(val):
@@ -299,7 +300,7 @@ def _measure_ebur128_and_astats(file_path: str) -> Dict[str, Any]:
                     overall_rms = round(val, 2)
                 else:
                     ch_rms.append(val)
-        m_pk = re.search(r"Peak level dB:\s*([-\d\.]+)", s)
+        m_pk = re.search(r"Peak level dB:\s*(-?\d+(?:\.\d+)?)", s)
         if m_pk and in_overall:
             val = float(m_pk.group(1))
             if not math.isinf(val) and not math.isnan(val):

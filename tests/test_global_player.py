@@ -45,7 +45,23 @@ class TestGlobalPersistentPlayer(unittest.TestCase):
         self.assertIn("window.GlobalAudioController", self.index_content)
         self.assertIn("GlobalAudioController.playTrack", self.index_content)
         # playTrack() debe existir y delegar al controlador
-        self.assertRegex(self.index_content, r"function\s+playTrack\s*\(\s*t\s*\)\s*\{[\s\S]*?GlobalAudioController\.playTrack")
+        # Exercise the actual library wrapper, not just a textual signature.
+        import re, subprocess, shutil
+        node = shutil.which("node")
+        self.assertTrue(node, "Node requerido")
+        match = re.search(r"(?m)^function playTrack\(t, listContext\) \{[\s\S]*?^\}", self.index_content)
+        self.assertIsNotNone(match, "No se encontro el wrapper global real")
+        script = "const assert=require('assert'); let calls=[]; global.window={GlobalAudioController:{playTrack:(...args)=>calls.push(args)}}; let currentTrackId;\n" + match.group(0) + "\n" + r"""
+const track={id:'t',audio_url:'/api/audio_file/t'};
+const queue=[track,{id:'next'}];
+playTrack(track,queue); assert.strictEqual(calls[0][0],track); assert.strictEqual(calls[0][1],queue);
+playTrack(track); assert.deepStrictEqual(calls[1],[track,null]);
+const explicit={id:'t',audio_url:'/api/hifi/assets/m/stream'};
+playTrack(explicit); assert.deepStrictEqual(calls[2],[explicit,[explicit]]);
+assert.strictEqual(calls.length,3);
+delete window.GlobalAudioController; playTrack(track); assert.strictEqual(currentTrackId,'t');
+"""
+        subprocess.run([node,'-e',script],check=True,capture_output=True,text=True)
 
     # 2. Pausa desde el minirreproductor
     def test_02_pause_from_mini_player(self):
