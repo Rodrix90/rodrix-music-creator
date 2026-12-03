@@ -2879,31 +2879,23 @@
     function renderSelectorGrid() {
       const grid = byId('meSelectorGrid');
       if (!grid) return;
-      grid.innerHTML = catalog.map((e) => {
-        const sel = e.engine_id === selectedEngineId;
+      const cost = (e) => {
         const p = e.pricing || {};
-        const costShort = p.credits_per_request != null
-          ? (p.billing_unit === 'minute' ? `~${p.credits_per_minute} cr/min` : `${p.credits_per_request} cr`)
-          : fmtUsdRange(p.usd_per_request_min, p.usd_per_request_max);
-        return `
-          <button type="button" class="me-engine-btn ${sel ? 'selected' : ''} ${e.can_generate ? '' : 'unavailable'}"
-                  data-engine-id="${escHtml(e.engine_id)}"
-                  onclick="window.RodrixMultiEngine.selectEngine('${escHtml(e.engine_id)}')">
-            <div class="me-engine-top">
-              <span class="me-engine-name"><i class="ph ${escHtml(e.icon || 'ph-sparkle')}" style="color:${escHtml(e.accent_color || '#818CF8')}"></i> ${escHtml(e.commercial_name)}</span>
-              <span class="me-status-dot ${escHtml(e.status)}" title="${escHtml(e.status_label)}"></span>
-            </div>
-            <div class="me-engine-sub">
-              <span>${escHtml(e.version)}</span>
-              <strong>${escHtml(costShort)}</strong>
-            </div>
-            <div class="me-engine-sub">
-              <span>${escHtml(e.provider_name)}</span>
-              <span style="color:${e.can_generate ? '#6EE7B7' : '#FCD34D'}">${escHtml(e.status_label)}</span>
-            </div>
-          </button>
-        `;
-      }).join('');
+        if (p.billing_unit === 'minute' && p.credits_per_minute != null) return `~${p.credits_per_minute} cr/min`;
+        return p.credits_per_request != null ? `${p.credits_per_request} cr / solicitud` : fmtUsdRange(p.usd_per_request_min, p.usd_per_request_max);
+      };
+      let select = byId('meCompactSelect');
+      if (!select) {
+        grid.innerHTML = `<select id="meCompactSelect" aria-label="Motor de inteligencia musical"></select><div id="meCompactStatus" aria-live="polite"></div>`;
+        select = byId('meCompactSelect');
+        select.addEventListener('change', () => window.RodrixMultiEngine.selectEngine(select.value));
+      }
+      select.innerHTML = catalog.map(e => `<option value="${escHtml(e.engine_id)}">${escHtml(e.commercial_name)} · ${escHtml(cost(e))}${e.can_generate ? '' : ' · '+escHtml(e.status_label)}</option>`).join('');
+      select.value = selectedEngineId;
+      select.disabled = !catalog.length;
+      const e = getEngine(selectedEngineId);
+      const status = byId('meCompactStatus');
+      status.innerHTML = e ? `<span class="me-compact-state ${e.can_generate ? 'ready' : 'blocked'}"><span class="me-status-dot ${escHtml(e.status)}"></span>${escHtml(e.status_label)}</span><span>${escHtml(cost(e))}</span>` : 'Catálogo no disponible';
     }
 
     function renderInfoCard() {
@@ -2979,8 +2971,6 @@
             <span class="me-cost-s">${escHtml(e.duration_label)}</span>
           </div>
         </div>
-
-        <div id="meCompatAlertBox"></div>
 
         <details class="me-details">
           <summary><i class="ph ph-sliders"></i> Detalles técnicos, formatos, tarifas WAV y compatibilidad de herramientas (15 parámetros)</summary>
@@ -3294,7 +3284,11 @@
               </div>
             </div>
             <div class="me-selector-grid" id="meSelectorGrid"></div>
-            <div class="me-info-card" id="meInfoCard"></div>
+            <div id="meCompatAlertBox"></div>
+            <details class="me-compact-details" id="meCompactDetails">
+              <summary>Información del motor</summary>
+              <div class="me-info-card" id="meInfoCard"></div>
+            </details>
           </div>
         `;
       }

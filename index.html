@@ -3926,6 +3926,28 @@ input[type=range],input[type=checkbox],input[type=radio]{accent-color:#00ffff}
 @media(prefers-reduced-motion:reduce){.nav a,.btn-main,.btn-sec,.gplayer-exp-ctrl-btn{transition:none!important}}
 
 </style>
+<style id="rodrix-engine-compact">
+/* Compact engine selector, scoped to Create only. */
+#multiEngineHost .me-shell{background:#121212!important;border:1px solid #38383d!important;box-shadow:none!important;border-radius:10px;gap:10px;padding:12px 14px;min-width:0}
+#multiEngineHost .me-header-title{color:#fff;letter-spacing:0;text-transform:none;font-size:13px;font-weight:650}
+#multiEngineHost .me-header-title i{color:#00ffff!important}
+#multiEngineHost .me-header-actions{min-width:0;max-width:100%;gap:6px}
+#multiEngineHost .me-balance-pill{background:transparent;border:0;padding:0;color:#00ffff;white-space:normal;overflow-wrap:anywhere;min-width:0}
+#multiEngineHost .me-selector-grid{display:flex;flex-direction:column;gap:6px;min-width:0}
+#meCompactSelect{width:100%;min-width:0;max-width:100%;min-height:44px;border:1px solid #45454a;border-radius:8px;background:#1c1c1e;color:#fff;padding:9px 12px;font-size:14px;color-scheme:dark}
+#meCompactStatus{display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px 10px;color:#b9b9bf;font-size:12px;overflow-wrap:anywhere}
+#meCompactStatus .me-compact-state{display:inline-flex;align-items:center;gap:7px}
+#meCompactStatus .ready{color:#6ee7b7}#meCompactStatus .blocked{color:#fcd34d}
+#multiEngineHost .me-compact-details{border:0;border-top:1px solid #38383d;background:transparent;padding:0;min-width:0}
+#multiEngineHost .me-compact-details>summary{cursor:pointer;color:#b9b9bf;padding:9px 0 2px;font-size:13px;font-weight:600;min-height:32px}
+#multiEngineHost #meInfoCard{background:transparent;border:0;box-shadow:none;padding:10px 0 0;min-width:0;overflow-wrap:anywhere}
+#multiEngineHost #meInfoCard .me-excels-box,#multiEngineHost #meInfoCard .me-cost-strip,#multiEngineHost #meInfoCard .me-meta-box{background:transparent;border:0;border-top:1px solid #38383d;border-radius:0;padding:9px 0}
+#multiEngineHost #meInfoCard .me-genre-chip{background:transparent;border-color:#45454a;color:#ccc}
+#multiEngineHost #meInfoCard .me-excels-list,#multiEngineHost #meInfoCard .me-cost-strip,#multiEngineHost #meInfoCard .me-meta-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))}
+#multiEngineHost #meCompatAlertBox:empty{display:none}
+@media(max-width:600px){#multiEngineHost .me-shell{padding:10px;gap:8px}#multiEngineHost .me-header-actions{width:100%;justify-content:space-between}#meCompactSelect{font-size:16px}#multiEngineHost .me-compact-details>summary{min-height:44px;padding:12px 0}#multiEngineHost #meInfoCard .me-info-title-row{min-width:0;align-items:flex-start}}
+
+</style>
 </head>
 <body>
 <div class="app">
@@ -18540,7 +18562,7 @@ if (typeof loadAppVersionInfo === 'function') {
 }
 
 </script>
-<script src="/assets/studio_v3.js?v=3.2.0-p2b1"></script>
+<script src="/assets/studio_v3.js?v=3.3.0-engine-compact-1"></script>
 <script>
 (function() {
   function bootStudio3() {
