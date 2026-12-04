@@ -4943,6 +4943,17 @@ input[type=range],input[type=checkbox],input[type=radio]{accent-color:#00ffff}
               <button type="button" class="inspiration-chip" onclick="applyInspiration('Rock Cristiano Épico')">🤘 Rock Épico</button>
             </div>
             <textarea id="styleInput" placeholder="Describe todo aquí: Voz como Luis Miguel, estilo pop energético mexicano, con guitarras eléctricas Stratocaster y mucho flanger..."></textarea>
+            <!-- RODRIX_STYLE_LITERAL_V1 -->
+            <div style="margin:8px 0 10px;display:grid;gap:5px;min-width:0">
+              <label class="label" for="rodrixStyleFidelity">Fidelidad al STYLE</label>
+              <select id="rodrixStyleFidelity" style="width:100%;max-width:100%;background:#121212;color:#fff;border:1px solid #38383D;border-radius:7px;padding:8px" aria-describedby="rodrixStyleFidelityNote">
+                <option value="strict" selected>Estricto — texto literal</option>
+                <option value="balanced">Equilibrado — asistido</option>
+                <option value="creative">Creativo — asistido</option>
+              </select>
+              <small id="rodrixStyleFidelityNote" style="color:var(--muted,#AAA);line-height:1.4">Estricto: solo STYLE y exclusiones escritas; no incorpora presets, arreglos, instrumentos ni perfiles automáticos. Para usar esos controles, elige un modo asistido. Los parámetros del motor no garantizan el resultado sonoro.</small>
+            </div>
+            <script src="/assets/rodrix_style_fidelity.js?v=literal-v1"></script>
 
             <!-- STYLE FINAL — PREVISUALIZACIÓN EXACTA DEL BACKEND PARA UDIOAPI -->
             <div class="style-final-box" id="styleFinalPreviewSection" data-preview-state="idle">
@@ -10379,7 +10390,10 @@ function buildGenerationStylePayload(opts = {}) {
     }
   }
 
+  const fidelityMode = $('rodrixStyleFidelity') ? $('rodrixStyleFidelity').value : 'strict';
+  const literalStyle = fidelityMode === 'strict';
   const styleContext = {
+    fidelity_mode: fidelityMode,
     user_prompt: userPromptText,
     rhythm_type: rhythmType,
     harmony_clauses: harmonyClauses,
@@ -10463,7 +10477,7 @@ function buildGenerationStylePayload(opts = {}) {
   if (hasRealBassSelected) {
     autoExcludeGroups.push(ANTI_SYNTH_BASS_TAGS);
   }
-  const finalExclude = mergeUniqueExclusionTags(manualExclude, ...autoExcludeGroups);
+  const finalExclude = literalStyle ? manualExclude : mergeUniqueExclusionTags(manualExclude, ...autoExcludeGroups);
   fd.append('exclude_styles', finalExclude);
   fd.append('vocal_gender', typeof gender !== 'undefined' ? gender : 'random');
   fd.append('weirdness', $('weirdness') ? $('weirdness').value : '50');
@@ -10473,7 +10487,19 @@ function buildGenerationStylePayload(opts = {}) {
   fd.append('pronunciation', $('pronInput') ? $('pronInput').value : '');
   fd.append('obfuscate', String(Boolean($('obfuscate') && $('obfuscate').checked)));
 
+  if (literalStyle) {
+    fd.set('weirdness', '0');
+    fd.set('style_influence', '100');
+    fd.set('vocal_gender', 'random');
+    fd.set('target_bpm', String(extractBpmFromStylePrompt(userPromptText) || 0));
+    fd.set('active_preset', '');
+    fd.set('hihat_mode', '');
+    for (const key of ['art_crash_toms','art_splash_ride','art_tom_grooves','art_bass_slap','art_bass_pickup']) fd.set(key, 'false');
+    for (const key of ['studio_drums','studio_guitar','studio_bass','studio_keyboard','studio_console','studio_mic']) fd.set(key, 'auto');
+  }
+  if (window.RodrixMultiEngine) window.RodrixMultiEngine.appendToFormData(fd);
   const signature = JSON.stringify({
+    fidelityEngine: fd.get('engine_id'), fidelityModel: fd.get('model'),
     s: userPromptText,
     ctx: styleContext,
     st: studioSelPayload,
@@ -17016,6 +17042,7 @@ function _renderStyleFinalFromBackend(data) {
       ? ` • Tu prompt: ${bd.user_prompt_chars || 0} | Config: ${bd.explicit_config_chars || 0} | Estudio: ${bd.studio_virtual_chars || 0}`
       : (finalLen === 0 ? ' • Sin inyección automática' : '');
     metaNote.textContent = `Exacto del backend (/api/preview_parameters)${rawPart}${availPart}${bdPart} • Solo lectura • 0 créditos`;
+    if (data.fidelity_mode === 'strict') metaNote.textContent += ' • Estricto: texto literal. ' + (data.fidelity_notice || '');
   }
 }
 

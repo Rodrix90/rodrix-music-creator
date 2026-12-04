@@ -4233,6 +4233,48 @@ def _sanitize_artist_names_for_udio(style_str: str, log_fn=None) -> str:
     return cleaned
 
 
+# RODRIX_STYLE_LITERAL_V1 — text has priority; no automatic musical enrichment.
+def _rodrix_style_is_literal(context):
+    return isinstance(context, dict) and context.get("fidelity_mode") == "strict"
+
+def _rodrix_literal_text(context, style, exclude_styles, *, is_auto=False, minimax=False, has_reference=False):
+    raw = context.get("user_prompt", style)
+    if not isinstance(raw, str):
+        raise HTTPException(status_code=422, detail="STYLE debe ser texto.")
+    # The input boundary trims only outer whitespace; preserve internal text and punctuation.
+    raw = raw.strip()
+    tags = str(exclude_styles or "").strip()
+    if not raw:
+        raise HTTPException(status_code=422, detail="Escribe un STYLE para el modo Estricto o elige un modo asistido.")
+    if len(raw) > (500 if is_auto and has_reference else 1000):
+        raise HTTPException(status_code=422, detail="STYLE supera el límite del motor; acórtalo sin recortes automáticos (500 con cover automático, 1000 en los demás casos).")
+    if _sanitize_artist_names_for_udio(raw) != raw:
+        raise HTTPException(status_code=422, detail="El filtro existente detectó una referencia restringida. Describe sus características musicales sin usar ese nombre; no se modificó tu STYLE.")
+    if minimax and is_auto:
+        raise HTTPException(status_code=422, detail="MiniMax requiere letra personalizada.")
+    if tags and (minimax or is_auto):
+        raise HTTPException(status_code=422, detail="Este modo del motor no admite exclusiones separadas. Usa letra personalizada en Suno o escribe tus restricciones en el STYLE.")
+    return raw, tags
+
+def _rodrix_literal_pipeline(context, style, final_lyrics, title, exclude_styles, log_fn=None):
+    raw, tags = _rodrix_literal_text(context, style, exclude_styles)
+    match = re.search(r"\b(\d{2,3})\s*bpm\b", raw, re.I)
+    bpm = int(match.group(1)) if match else 0
+    breakdown = {"user_prompt_chars": len(raw), "explicit_config_chars": 0, "studio_virtual_chars": 0}
+    build = {"style": raw, "raw_length": len(raw), "final_length": len(raw),
+             "truncated": False, "core_preserved": True, "dropped_secondary_count": 0,
+             "style_optimization": {"compacted": False}, "style_breakdown": breakdown,
+             "studio_profiles": None, "conflicts": [], "compaction_notice": ""}
+    if log_fn:
+        log_fn("STYLE Estricto: texto literal, sin enriquecimiento automático.")
+    return {"style_build": build, "clean_positive_style": raw,
+            "eff_cfg": {"effective_bpm": bpm, "bpm_tag": f"{bpm} BPM" if bpm else "", "fidelity_mode": "strict"},
+            "final_lyrics": final_lyrics or "", "sanitized_title": _sanitize_artist_names_for_udio(title, log_fn=log_fn)[:100].strip(),
+            "neg_final_str": tags, "provider_tags_str": tags, "active_critical": [],
+            "is_drum_solo": False, "is_guitar_solo": False, "is_bass_solo": False,
+            "is_solo_piano_prayer": False, "is_vals_vienes": False, "is_pentecostal": False,
+            "omitted_warning_es": "", "user_prompt_warning_es": "", "conflicts": [], "style_breakdown": breakdown}
+
 def resolve_final_udio_style_pipeline(
     *,
     style: str,
@@ -4264,6 +4306,8 @@ def resolve_final_udio_style_pipeline(
     valores predeterminados automáticos. No realiza llamadas de red ni consume créditos.
     """
     ctx = style_context if isinstance(style_context, dict) else None
+    if _rodrix_style_is_literal(ctx):
+        return _rodrix_literal_pipeline(ctx, style, final_lyrics, title, exclude_styles, log_fn)
     has_ctx = ctx is not None
     explicit_flags = (ctx.get("explicit_flags") or {}) if has_ctx else {}
     rhythm_type = str(ctx.get("rhythm_type") or "libre").strip().lower() if has_ctx else "libre"
@@ -4946,6 +4990,13 @@ async def preview_parameters(
 
     is_instrumental = (norm_lyrics_mode == "instrumental") or (not eff_inc_lyrics) or (eff_lyrics.strip().lower() == "[instrumental]")
     is_auto_lyrics = (norm_lyrics_mode == "auto") and not is_instrumental
+    literal_style = _rodrix_style_is_literal(parsed_style_context)
+    literal_minimax = str(_val(engine_id, "") or "") == "udio_minimax_music" or "minimax" in str(_val(model, "") or "").lower()
+    if literal_style:
+        _rodrix_literal_text(parsed_style_context, eff_style, eff_excl, is_auto=is_auto_lyrics,
+                             minimax=literal_minimax, has_reference=bool(eff_skel))
+        eff_gender = "random"
+        eff_bpm = 0
 
     if is_instrumental:
         final_lyrics = "[Instrumental]"
@@ -5024,7 +5075,7 @@ async def preview_parameters(
     eff_prod_profile = str(_val(production_profile, "standard") or "standard").strip().lower()
     eff_engine_for_prod = str(_val(engine_id, "") or "")
     prod_directives_meta = None
-    if intelligent_production_engine is not None and eff_prod_profile != "standard":
+    if not literal_style and intelligent_production_engine is not None and eff_prod_profile != "standard":
         remaining_budget = max(0, 1000 - len(computed_style) - (2 if computed_style else 0))
         prod_directives_meta = intelligent_production_engine.build_production_directives_for_style(
             profile_id=eff_prod_profile,
@@ -5053,6 +5104,10 @@ async def preview_parameters(
         "prompt_preview": prompt_preview,
         "style_preview": computed_style[:200] + ("..." if len(computed_style) > 200 else ""),
         "style_full_preview": computed_style,
+        "fidelity_mode": "strict" if literal_style else "assisted",
+        "style_weight": (1.0 if literal_style and not literal_minimax else None),
+        "weirdness_constraint": (0.0 if literal_style and not literal_minimax else None),
+        "fidelity_notice": ("MiniMax: texto sin pesos de fidelidad ni tags separados." if literal_minimax else "Suno: pesos de configuración, no garantía sonora.") if literal_style else "",
         "style_length": style_build.get("final_length", len(computed_style)),
         "style_available_chars": max(0, 1000 - int(style_build.get("final_length", len(computed_style)))),
         "style_raw_length": style_build.get("raw_length", len(computed_style)),
@@ -5362,6 +5417,12 @@ async def transform_audio(
         )
         studio_sig = json.dumps(studio_selections, sort_keys=True) if studio_selections else ""
         parsed_style_context = _parse_style_context_json(style_context_json)
+        if _rodrix_style_is_literal(parsed_style_context):
+            literal_mode = str(lyrics_mode or "custom").strip().lower()
+            literal_auto = literal_mode == "auto" and bool(include_lyrics) and str(lyrics or "").strip().lower() != "[instrumental]"
+            _rodrix_literal_text(parsed_style_context, style, exclude_styles, is_auto=literal_auto,
+                                 minimax=eff_engine_id == "udio_minimax_music", has_reference=bool(audio_content and not ignore_audio))
+            vocal_gender = "random"
         ctx_sig = json.dumps(parsed_style_context, sort_keys=True) if parsed_style_context else ""
 
         # Prevención de solicitudes duplicadas concurrentes por cliente / operación
@@ -7149,9 +7210,12 @@ async def run_transform_task(
         is_vals_vienes = resolved_pipeline["is_vals_vienes"]
         is_pentecostal = resolved_pipeline["is_pentecostal"]
         clean_positive_style = resolved_pipeline["clean_positive_style"]
+        literal_style = _rodrix_style_is_literal(style_context)
+        if literal_style:
+            vocal_gender = "random"
         eff_prod_profile = str(production_profile or "standard").strip().lower()
         applied_prod_directives = ""
-        if intelligent_production_engine is not None and eff_prod_profile != "standard":
+        if not literal_style and intelligent_production_engine is not None and eff_prod_profile != "standard":
             rem_chars = max(0, 1000 - len(clean_positive_style) - (2 if clean_positive_style else 0))
             pd_res = intelligent_production_engine.build_production_directives_for_style(
                 profile_id=eff_prod_profile,
@@ -7183,6 +7247,10 @@ async def run_transform_task(
         actual_weirdness = 0.15 if (is_drum_solo or is_guitar_solo or is_bass_solo) else (0.20 if is_drum_solo else max(0.0, min(1.0, round(float(weirdness) / 100.0, 2))))
         actual_audio_weight = max(0.0, min(1.0, round(float(audio_influence) / 100.0, 2)))
 
+        if literal_style:
+            _rodrix_literal_text(style_context, clean_positive_style, provider_tags_str, is_auto=is_auto_lyrics,
+                                 minimax=engine_id == "udio_minimax_music" or "minimax" in str(model).lower(), has_reference=bool(upload_url))
+            actual_style_weight, actual_weirdness = 1.0, 0.0
         if upload_url:
             log_msg("Usando endpoint V2 Upload & Cover")
             url_generate = "https://udioapi.pro/api/v2/upload-cover/generate"
@@ -7244,6 +7312,16 @@ async def run_transform_task(
             if provider_tags_str:
                 payload["tags"] = provider_tags_str
 
+        if literal_style and is_auto_lyrics:
+            if upload_url:
+                payload.pop("style", None)
+                payload.pop("title", None)
+            else:
+                payload.pop("style", None)
+                payload.pop("prompt", None)
+                payload.pop("title", None)
+                payload.pop("custom_mode", None)
+                payload["gpt_description_prompt"] = clean_positive_style
         safe_diag_summary = {
             "model": payload.get("model"),
             "custom_mode": payload.get("custom_mode"),
