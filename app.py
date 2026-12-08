@@ -959,6 +959,7 @@ def sanitize_logs_text(text: str) -> str:
     s = re.sub(r'GOCSPX-[a-zA-Z0-9_\-]{15,}', '[PROTECTED_GOOGLE_SECRET]', s)
     s = re.sub(r'1//[a-zA-Z0-9_\-]{10,}', '[PROTECTED_REFRESH_TOKEN]', s)
     s = re.sub(r'(client_secret|refresh_token|access_token|api_key|token|secret)[\'":=\s]+([a-zA-Z0-9_\-\./]{8,})', r'\1=[PROTECTED]', s, flags=re.IGNORECASE)
+    s = re.sub(r"/api/reference-audio-v3/[a-f0-9]{64}\.(?:mp3|wav|m4a|flac|ogg)", "/api/reference-audio-v3/[PROTECTED]", s)
     return s
 
 def _write_gdrive_tokens_file(data: dict):
@@ -2304,7 +2305,7 @@ def get_app_version_info() -> dict:
         "product": RODRIX_PRODUCT_NAME,
         "subtitle": RODRIX_PRODUCT_SUBTITLE,
         "web_version": RODRIX_WEB_VERSION,
-        "audio_hosting_revision": "audio-hosting-fix-20261208-1",
+        "audio_hosting_revision": "audio-hosting-fix-20261208-3",
         "apk_version": RODRIX_APK_VERSION_NAME,
         "apk_version_code": RODRIX_APK_VERSION_CODE,
         "apk_available": os.path.exists(apk_path),
@@ -2856,6 +2857,182 @@ def _prepare_track_for_library_response(track: dict, task_lyrics_index: Optional
 
 # Alias de compatibilidad hacia atrás
 obfuscate_lyrics = clean_lyrics_text
+
+# RODRIX temporary reference hosting V3
+import pathlib as _ref_pathlib
+import secrets as _ref_secrets
+import logging as _ref_logging
+
+_REF_BASE = 'https://rodrix-music-creator.onrender.com'
+_REF_ROUTE = '/api/reference-audio-v3/'
+_REF_TTL = 3600
+_REF_MAX = 100 * 1024 * 1024
+_REF_TOTAL = 512 * 1024 * 1024
+_REF_MIMES = {'.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.m4a': 'audio/mp4', '.flac': 'audio/flac', '.ogg': 'audio/ogg'}
+_REF_DIR = _ref_pathlib.Path(tempfile.gettempdir()) / 'rodrix-reference-v3'
+_REF_PATTERN = re.compile(r'[a-f0-9]{64}\.(?:mp3|wav|m4a|flac|ogg)')
+
+class _ReferenceAccessFilter(_ref_logging.Filter):
+    def filter(self, record):
+        return _REF_ROUTE not in record.getMessage()
+
+_ref_logging.getLogger('uvicorn.access').addFilter(_ReferenceAccessFilter())
+
+@contextlib.contextmanager
+def _reference_lock():
+    _REF_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with contextlib.closing(sqlite3.connect(str(_REF_DIR / 'lock.sqlite'), timeout=15, isolation_level=None)) as conn:
+        conn.execute('BEGIN IMMEDIATE')
+        try:
+            yield
+        finally:
+            conn.execute('ROLLBACK')
+
+
+def _reference_cleanup_locked():
+    now = time.time()
+    total = 0
+    for f in _REF_DIR.iterdir():
+        if not _REF_PATTERN.fullmatch(f.name) and not re.fullmatch(r'[a-f0-9]{64}\.part', f.name):
+            continue
+        try:
+            st = f.stat()
+            if now - st.st_mtime >= _REF_TTL:
+                f.unlink()
+            else:
+                total += st.st_size
+        except FileNotFoundError:
+            pass
+    return total
+
+
+def _reference_stage(path):
+    src = _ref_pathlib.Path(path)
+    suffix = src.suffix.lower()
+    if suffix not in _REF_MIMES:
+        raise ValueError('Unsupported reference extension')
+    size = src.stat().st_size
+    if not 0 < size <= _REF_MAX:
+        raise ValueError('Reference size outside limit')
+    token = _ref_secrets.token_hex(32)
+    name = token + suffix
+    with _reference_lock():
+        if _reference_cleanup_locked() + size > _REF_TOTAL:
+            raise ValueError('Reference storage quota reached')
+        temp = _REF_DIR / (token + '.part')
+        try:
+            with src.open('rb') as inp, temp.open('xb') as out:
+                count = 0
+                while True:
+                    chunk = inp.read(65536)
+                    if not chunk:
+                        break
+                    count += len(chunk)
+                    if count > size:
+                        raise ValueError('Reference changed during copy')
+                    out.write(chunk)
+            if count != size:
+                raise ValueError('Reference changed during copy')
+            os.replace(temp, _REF_DIR / name)
+        finally:
+            temp.unlink(missing_ok=True)
+    return _REF_BASE + _REF_ROUTE + name
+
+
+def _reference_remove(url):
+    name = url.rsplit('/', 1)[-1]
+    if _REF_PATTERN.fullmatch(name):
+        with _reference_lock():
+            (_REF_DIR / name).unlink(missing_ok=True)
+
+
+@app.api_route(_REF_ROUTE + '{name}', methods=['GET', 'HEAD'], include_in_schema=False)
+async def reference_audio_v3(name: str):
+    if not _REF_PATTERN.fullmatch(name):
+        raise HTTPException(404)
+    path = _REF_DIR / name
+    try:
+        if time.time() - path.stat().st_mtime >= _REF_TTL:
+            raise HTTPException(404)
+    except FileNotFoundError:
+        raise HTTPException(404)
+    return FileResponse(path, media_type=_REF_MIMES[path.suffix], headers={'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer'})
+
+
+async def _reference_cleanup_loop():
+    while True:
+        try:
+            await asyncio.to_thread(_reference_cleanup_once)
+        except Exception:
+            pass
+        await asyncio.sleep(120)
+
+
+def _reference_cleanup_once():
+    with _reference_lock():
+        _reference_cleanup_locked()
+
+
+@app.on_event('startup')
+async def _reference_start_cleanup():
+    app.state.reference_cleanup_task = asyncio.create_task(_reference_cleanup_loop())
+
+
+@app.on_event('shutdown')
+async def _reference_stop_cleanup():
+    task = getattr(app.state, 'reference_cleanup_task', None)
+    if task:
+        task.cancel()
+
+
+async def _reference_verify(url, expected_sha256, expected_size, log_func):
+    if not url.startswith(_REF_BASE + _REF_ROUTE) or not _REF_PATTERN.fullmatch(url.rsplit('/', 1)[-1]):
+        return False
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(60, connect=15), follow_redirects=False) as client:
+            async with client.stream('GET', url, headers={'Accept-Encoding': 'identity'}) as response:
+                if response.status_code != 200:
+                    log_func(f'[RODRIX] Verificacion HTTP {response.status_code}')
+                    return False
+                if response.headers.get('content-type', '').split(';')[0] != _REF_MIMES[_ref_pathlib.Path(url).suffix]:
+                    log_func('[RODRIX] Content-Type incorrecto')
+                    return False
+                count = 0
+                digest = hashlib.sha256()
+                async for block in response.aiter_bytes(65536):
+                    count += len(block)
+                    if count > expected_size:
+                        return False
+                    digest.update(block)
+                ok = count == expected_size and digest.hexdigest() == expected_sha256
+                log_func(f'[RODRIX] SHA-256: {"PASS" if ok else "FAIL"}; bytes={count}')
+                return ok
+    except Exception as exc:
+        log_func(f'[RODRIX] Verificacion: {type(exc).__name__}')
+        return False
+
+
+@app.post('/api/reference-audio-v3-probe', include_in_schema=False)
+async def reference_audio_v3_probe(current_user: str = Depends(get_current_user)):
+    if current_user != ADMIN_EMAIL:
+        raise HTTPException(403)
+    logs = []
+    url = None
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            p = _ref_pathlib.Path(d) / 'synthetic.mp3'
+            cmd = ['ffmpeg', '-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=3', '-c:a', 'libmp3lame', '-b:a', '128k', str(p)]
+            await asyncio.to_thread(subprocess.run, cmd, check=True, capture_output=True, timeout=30)
+            content = p.read_bytes()
+            url = await asyncio.to_thread(_reference_stage, p)
+            ok = await _reference_verify(url, hashlib.sha256(content).hexdigest(), len(content), logs.append)
+            return {'ok': ok, 'logs': logs, 'generation_requests': 0, 'provider_fetch_verified': False}
+    except Exception as exc:
+        return {'ok': False, 'logs': logs + [type(exc).__name__], 'generation_requests': 0}
+    finally:
+        if url:
+            await asyncio.to_thread(_reference_remove, url)
+
 
 def _audio_host_url_allowed(url):
     try:
@@ -6930,6 +7107,7 @@ async def run_transform_task(
     engine_id="", target_duration_sec=0, production_profile="standard", auto_optimize_audio=None
 ):
     def log_msg(msg):
+        msg = sanitize_logs_text(str(msg))
         import datetime
         timestamp = datetime.datetime.now().strftime('%H:%M:%S')
         line = f"[{timestamp}] {msg}"
@@ -7099,48 +7277,32 @@ async def run_transform_task(
             if not target_upload_file or not os.path.exists(target_upload_file):
                 raise Exception(f"No se encontró el archivo de audio para subir: {target_upload_file}")
 
+            expected_size = os.path.getsize(target_upload_file)
+            if not 0 < expected_size <= _REF_MAX:
+                raise ValueError("El audio de referencia excede el limite de alojamiento o esta vacio.")
+            _target_hash = hashlib.sha256()
             with open(target_upload_file, "rb") as _f_target:
-                _target_bytes = _f_target.read()
-            expected_sha256 = hashlib.sha256(_target_bytes).hexdigest()
-            expected_size = len(_target_bytes)
+                for _target_block in iter(lambda: _f_target.read(65536), b""):
+                    _target_hash.update(_target_block)
+            expected_sha256 = _target_hash.hexdigest()
 
             upload_url = None
             log_msg("Preparando alojamiento y verificación de audio de referencia...")
 
-            # Paso 1: Intentar Uguu como alojamiento principal
-            log_msg("Subiendo audio de referencia a servidor temporal Uguu (alojamiento efímero de alta velocidad)...")
+            candidate_url = None
             try:
-                candidate_url = await upload_to_uguu_async(target_upload_file, log_func=log_msg)
-                if candidate_url:
-                    log_msg(f"Validando descarga real e integridad de audio en Uguu...")
-                    if await verify_public_audio_url_async(candidate_url, expected_sha256, expected_size, timeout=30.0, log_func=log_msg):
-                        upload_url = candidate_url
-                        log_msg(f"Audio de referencia verificado y vinculado exitosamente (Uguu)")
-                    else:
-                        log_msg("La URL de Uguu no superó la verificación de descarga real. Probando servidor de respaldo...")
+                log_msg("Preparando alojamiento HTTPS temporal propio de RODRIX...")
+                candidate_url = await asyncio.to_thread(_reference_stage, target_upload_file)
+                if await _reference_verify(candidate_url, expected_sha256, expected_size, log_msg):
+                    upload_url = candidate_url
+                    log_msg("Audio de referencia verificado y vinculado exitosamente (RODRIX).")
                 else:
-                    log_msg("Aviso: Uguu no devolvió una URL. Probando servidor de respaldo...")
-            except Exception as e:
-                log_msg(f"Aviso Uguu ({type(e).__name__}). Probando servidor de respaldo...")
+                    await asyncio.to_thread(_reference_remove, candidate_url)
+            except Exception as exc:
+                log_msg(f"[RODRIX] Fallo de alojamiento: {type(exc).__name__}")
+                if candidate_url:
+                    await asyncio.to_thread(_reference_remove, candidate_url)
 
-            # Paso 2: Fallback a Catbox únicamente cuando Uguu falle o no pase la verificación
-            if not upload_url:
-                log_msg("Subiendo audio de referencia a servidor de respaldo Catbox...")
-                try:
-                    candidate_url = await upload_to_catbox_async(target_upload_file, log_func=log_msg)
-                    if candidate_url:
-                        log_msg(f"Validando descarga real e integridad de audio en Catbox...")
-                        if await verify_public_audio_url_async(candidate_url, expected_sha256, expected_size, timeout=30.0, log_func=log_msg):
-                            upload_url = candidate_url
-                            log_msg(f"Audio de referencia verificado y vinculado exitosamente (Catbox)")
-                        else:
-                            log_msg("La URL de Catbox no superó la verificación de descarga real.")
-                    else:
-                        log_msg("Aviso: Catbox no devolvió una URL.")
-                except Exception as e:
-                    log_msg(f"Aviso Catbox ({type(e).__name__})")
-
-            # Paso 3: Circuit breaker: si ambos fallan, detener antes de UdioAPI
             if not upload_url:
                 err_msg = "Error de alojamiento: Ningún servidor temporal entregó un enlace de audio descargable y verificado mediante SHA-256. Operación cancelada para proteger sus créditos."
                 log_msg(f"ERROR: {err_msg}")
