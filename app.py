@@ -2304,6 +2304,7 @@ def get_app_version_info() -> dict:
         "product": RODRIX_PRODUCT_NAME,
         "subtitle": RODRIX_PRODUCT_SUBTITLE,
         "web_version": RODRIX_WEB_VERSION,
+        "audio_hosting_revision": "audio-hosting-fix-20261208-1",
         "apk_version": RODRIX_APK_VERSION_NAME,
         "apk_version_code": RODRIX_APK_VERSION_CODE,
         "apk_available": os.path.exists(apk_path),
@@ -2856,125 +2857,101 @@ def _prepare_track_for_library_response(track: dict, task_lyrics_index: Optional
 # Alias de compatibilidad hacia atrás
 obfuscate_lyrics = clean_lyrics_text
 
-async def upload_to_catbox_async(file_path: str) -> str | None:
-    url = "https://catbox.moe/user/api.php"
+def _audio_host_url_allowed(url):
     try:
-        async with httpx.AsyncClient(timeout=120.0) as client:
-            with open(file_path, 'rb') as f:
-                data = {'reqtype': 'fileupload'}
-                files = {'fileToUpload': f}
-                response = await client.post(url, data=data, files=files)
-            if response.status_code == 200:
-                uploaded_url = response.text.strip()
-                if uploaded_url.startswith("http"):
-                    return uploaded_url
-    except Exception as e:
-        print("Error subiendo a Catbox:", e)
-    return None
+        p = urllib.parse.urlsplit(url)
+        domain = p.hostname or ""
+        return (p.scheme == "https" and not p.username and not p.password
+                and p.port in (None, 443) and (domain in {"uguu.se", "catbox.moe"}
+                or domain.endswith(".uguu.se") or domain.endswith(".catbox.moe")))
+    except (ValueError, TypeError):
+        return False
 
-async def upload_to_uguu_async(file_path: str) -> str | None:
-    url = "https://uguu.se/upload.php"
+
+async def _upload_audio_host(file_path, provider, log_func=None):
+    def report(message):
+        (log_func or print)(f"[{provider}] {message}")
     try:
-        async with httpx.AsyncClient(timeout=120.0) as client:
-            with open(file_path, 'rb') as f:
-                files = {'files[]': f}
-                response = await client.post(url, files=files)
-            if response.status_code == 200:
-                resp_json = response.json()
-                if resp_json.get("success") and resp_json.get("files"):
-                    return resp_json["files"][0]["url"]
-    except Exception as e:
-        print("Error subiendo a Uguu:", e)
-    return None
+        size = os.path.getsize(file_path)
+        if not 0 < size <= 100 * 1024 * 1024:
+            report(f"Tamano no admitido: {size} bytes")
+            return None
+        suffix = os.path.splitext(file_path)[1].lower()
+        mime = {".mp3": "audio/mpeg", ".wav": "audio/wav", ".m4a": "audio/mp4", ".flac": "audio/flac", ".ogg": "audio/ogg"}.get(suffix, "application/octet-stream")
+        is_uguu = provider == "Uguu"
+        url = "https://uguu.se/upload" if is_uguu else "https://catbox.moe/user/api.php"
+        field = "files[]" if is_uguu else "fileToUpload"
+        data = None if is_uguu else {"reqtype": "fileupload"}
+        async with httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=15.0), follow_redirects=False) as client:
+            with open(file_path, "rb") as f:
+                response = await client.post(url, data=data, files={field: ("reference" + suffix, f, mime)})
+        report(f"HTTP {response.status_code}; archivo={size} bytes; tipo respuesta={response.headers.get('content-type', '').split(';')[0][:80]}")
+        if response.status_code != 200:
+            return None
+        if is_uguu:
+            result = response.json()
+            entries = result.get("files") or []
+            candidate = entries[0].get("url") if result.get("success") and entries else None
+        else:
+            candidate = response.text.strip()
+        if not isinstance(candidate, str) or not _audio_host_url_allowed(candidate):
+            report("Respuesta sin URL HTTPS autorizada")
+            return None
+        return candidate
+    except Exception as exc:
+        report(f"Fallo de alojamiento: {type(exc).__name__}")
+        return None
+
+
+async def upload_to_catbox_async(file_path: str, log_func=None) -> str | None:
+    return await _upload_audio_host(file_path, "Catbox", log_func)
+
+
+async def upload_to_uguu_async(file_path: str, log_func=None) -> str | None:
+    return await _upload_audio_host(file_path, "Uguu", log_func)
+
 
 ALLOWED_AUDIO_HOSTING_DOMAINS = {"a.uguu.se", "uguu.se", "files.catbox.moe", "catbox.moe"}
-MAX_AUDIO_VERIFY_BYTES = 100 * 1024 * 1024  # 100 MB límite de seguridad en memoria
+MAX_AUDIO_VERIFY_BYTES = 100 * 1024 * 1024
 
-async def verify_public_audio_url_async(
-    url: str,
-    expected_sha256: str,
-    expected_size: int,
-    timeout: float = 30.0,
-    log_func=None
-) -> bool:
-    """
-    Verifica mediante solicitud HTTP GET real que la URL sea accesible, pertenezca a un dominio
-    permitido, devuelva HTTP 200, entregue la cantidad esperada de bytes y coincida con el hash SHA-256.
-    No se confía en HEAD ni en Content-Length declarado.
-    """
-    if not url or not isinstance(url, str):
+async def verify_public_audio_url_async(url: str, expected_sha256: str, expected_size: int, timeout: float = 30.0, log_func=None) -> bool:
+    def report(message):
         if log_func:
-            log_func("Verificación de audio fallida: URL vacía o inválida.")
+            log_func(message)
+    if not _audio_host_url_allowed(url) or not 0 < expected_size <= MAX_AUDIO_VERIFY_BYTES:
+        report("Verificacion: URL o tamano no autorizado")
         return False
-
     try:
-        parsed = urllib.parse.urlparse(url.strip())
-        if parsed.scheme.lower() != "https":
-            if log_func:
-                log_func(f"Verificación de audio fallida: esquema no seguro ({parsed.scheme}) en {url}")
-            return False
-
-        domain = parsed.netloc.lower().split(":")[0]
-        is_allowed_domain = (
-            domain in {"uguu.se", "catbox.moe"}
-            or domain.endswith(".uguu.se")
-            or domain.endswith(".catbox.moe")
-        )
-        if not is_allowed_domain:
-            if log_func:
-                log_func(f"Verificación de audio fallida: dominio no autorizado ({domain}) en {url}")
-            return False
-    except Exception as e:
-        if log_func:
-            log_func(f"Verificación de audio fallida al analizar URL ({e}): {url}")
-        return False
-
-    headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-    }
-
-    try:
-        downloaded = bytearray()
-        hasher = hashlib.sha256()
-
-        async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
-            async with client.stream("GET", url, headers=headers) as resp:
-                if resp.status_code != 200:
-                    if log_func:
-                        log_func(f"Verificación de audio fallida: HTTP {resp.status_code} en {url}")
-                    return False
-
-                async for chunk in resp.aiter_bytes(chunk_size=65536):
-                    if len(downloaded) + len(chunk) > MAX_AUDIO_VERIFY_BYTES:
-                        if log_func:
-                            log_func(f"Verificación de audio fallida: el archivo excede el límite máximo de memoria ({MAX_AUDIO_VERIFY_BYTES} bytes)")
+        async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
+            for _ in range(4):
+                async with client.stream("GET", url, headers={"Accept-Encoding": "identity"}) as resp:
+                    if resp.status_code in (301, 302, 303, 307, 308):
+                        location = resp.headers.get("location")
+                        url = urllib.parse.urljoin(url, location) if location else ""
+                        if not _audio_host_url_allowed(url):
+                            report("Verificacion: redireccion no autorizada")
+                            return False
+                        continue
+                    if resp.status_code != 200:
+                        report(f"Verificacion: HTTP {resp.status_code}")
                         return False
-                    downloaded.extend(chunk)
-                    hasher.update(chunk)
-
-        if len(downloaded) != expected_size:
-            if log_func:
-                log_func(f"Verificación de audio fallida: tamaño descargado ({len(downloaded):,} bytes) != esperado ({expected_size:,} bytes)")
-            return False
-
-        calc_sha = hasher.hexdigest()
-        if calc_sha != expected_sha256:
-            if log_func:
-                log_func(f"Verificación de audio fallida: SHA-256 no coincide para {url}")
-            return False
-
-        if log_func:
-            log_func(f"Audio verificado exitosamente: {len(downloaded):,} bytes descargados e integridad SHA-256 validada al 100%.")
-        return True
-
-    except (httpx.RemoteProtocolError, httpx.TimeoutException, httpx.RequestError) as e:
-        if log_func:
-            log_func(f"Verificación de audio fallida por error de red/servidor ({type(e).__name__}: {e}) en {url}")
-        return False
-    except Exception as e:
-        if log_func:
-            log_func(f"Verificación de audio fallida ({e}) en {url}")
-        return False
+                    count = 0
+                    digest = hashlib.sha256()
+                    async for chunk in resp.aiter_bytes(chunk_size=65536):
+                        count += len(chunk)
+                        if count > expected_size:
+                            report("Verificacion: descarga mayor a la esperada")
+                            return False
+                        digest.update(chunk)
+                    if count != expected_size or digest.hexdigest() != expected_sha256:
+                        report("Verificacion: tamano o SHA-256 no coincide")
+                        return False
+                    report(f"Audio verificado: {count} bytes; SHA-256 coincide")
+                    return True
+            report("Verificacion: demasiadas redirecciones")
+    except Exception as exc:
+        report(f"Verificacion: {type(exc).__name__}")
+    return False
 
 
 _BANNED_ARTISTS_TAG_RE = re.compile(
@@ -7133,35 +7110,35 @@ async def run_transform_task(
             # Paso 1: Intentar Uguu como alojamiento principal
             log_msg("Subiendo audio de referencia a servidor temporal Uguu (alojamiento efímero de alta velocidad)...")
             try:
-                candidate_url = await upload_to_uguu_async(target_upload_file)
+                candidate_url = await upload_to_uguu_async(target_upload_file, log_func=log_msg)
                 if candidate_url:
-                    log_msg(f"Validando descarga real e integridad de audio en Uguu ({candidate_url})...")
+                    log_msg(f"Validando descarga real e integridad de audio en Uguu...")
                     if await verify_public_audio_url_async(candidate_url, expected_sha256, expected_size, timeout=30.0, log_func=log_msg):
                         upload_url = candidate_url
-                        log_msg(f"Audio de referencia verificado y vinculado exitosamente (Uguu): {upload_url}")
+                        log_msg(f"Audio de referencia verificado y vinculado exitosamente (Uguu)")
                     else:
                         log_msg("La URL de Uguu no superó la verificación de descarga real. Probando servidor de respaldo...")
                 else:
                     log_msg("Aviso: Uguu no devolvió una URL. Probando servidor de respaldo...")
             except Exception as e:
-                log_msg(f"Aviso Uguu ({e}). Probando servidor de respaldo...")
+                log_msg(f"Aviso Uguu ({type(e).__name__}). Probando servidor de respaldo...")
 
             # Paso 2: Fallback a Catbox únicamente cuando Uguu falle o no pase la verificación
             if not upload_url:
                 log_msg("Subiendo audio de referencia a servidor de respaldo Catbox...")
                 try:
-                    candidate_url = await upload_to_catbox_async(target_upload_file)
+                    candidate_url = await upload_to_catbox_async(target_upload_file, log_func=log_msg)
                     if candidate_url:
-                        log_msg(f"Validando descarga real e integridad de audio en Catbox ({candidate_url})...")
+                        log_msg(f"Validando descarga real e integridad de audio en Catbox...")
                         if await verify_public_audio_url_async(candidate_url, expected_sha256, expected_size, timeout=30.0, log_func=log_msg):
                             upload_url = candidate_url
-                            log_msg(f"Audio de referencia verificado y vinculado exitosamente (Catbox): {upload_url}")
+                            log_msg(f"Audio de referencia verificado y vinculado exitosamente (Catbox)")
                         else:
                             log_msg("La URL de Catbox no superó la verificación de descarga real.")
                     else:
                         log_msg("Aviso: Catbox no devolvió una URL.")
                 except Exception as e:
-                    log_msg(f"Aviso Catbox ({e})")
+                    log_msg(f"Aviso Catbox ({type(e).__name__})")
 
             # Paso 3: Circuit breaker: si ambos fallan, detener antes de UdioAPI
             if not upload_url:
