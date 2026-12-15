@@ -448,44 +448,7 @@ def get_configured_providers() -> List[Dict[str, Any]]:
             "requires_key": True,
         })
 
-    if os.environ.get("GROQ_API_KEY", "").strip():
-        providers.append({
-            "id": "groq",
-            "label": "Groq Cloud API (Free Tier)",
-            "model": os.environ.get("GROQ_LYRICS_MODEL", DEFAULT_GROQ_MODEL).strip() or DEFAULT_GROQ_MODEL,
-            "zero_cost": True,
-            "requires_key": True,
-        })
-
-    if os.environ.get("OPENROUTER_API_KEY", "").strip():
-        model_or = os.environ.get("OPENROUTER_LYRICS_MODEL", DEFAULT_OPENROUTER_MODEL).strip() or DEFAULT_OPENROUTER_MODEL
-        providers.append({
-            "id": "openrouter",
-            "label": "OpenRouter API",
-            "model": model_or,
-            "zero_cost": ":free" in model_or,
-            "requires_key": True,
-        })
-
-    if os.environ.get("OPENAI_API_KEY", "").strip():
-        providers.append({
-            "id": "openai",
-            "label": "OpenAI API",
-            "model": os.environ.get("OPENAI_LYRICS_MODEL", DEFAULT_OPENAI_MODEL).strip() or DEFAULT_OPENAI_MODEL,
-            "zero_cost": False,
-            "requires_key": True,
-        })
-
-    if os.environ.get("POLLINATIONS_LYRICS_DISABLED", "").strip() != "1":
-        has_pol_key = bool(os.environ.get("POLLINATIONS_API_KEY", "").strip())
-        providers.append({
-            "id": "pollinations",
-            "label": "Pollinations AI (Auth)" if has_pol_key else "Pollinations AI (Tier Gratuito)",
-            "model": os.environ.get("POLLINATIONS_LYRICS_MODEL", DEFAULT_POLLINATIONS_MODEL).strip() or DEFAULT_POLLINATIONS_MODEL,
-            "zero_cost": True,
-            "requires_key": False,
-            "authenticated": has_pol_key,
-        })
+    # Proveedores externos no autorizados (Groq, OpenRouter, OpenAI, Pollinations) deshabilitados.
 
     if os.environ.get("GEMINI_FALLBACK_ENABLED", "").strip().lower() in ("0", "false", "no", "off") and any(p["id"] == "gemini" for p in providers):
         providers = [p for p in providers if p["id"] == "gemini"]
@@ -736,7 +699,7 @@ async def compose_original_lyrics(payload: Dict[str, Any]) -> Dict[str, Any]:
     if not providers:
         raise LyricsComposerUnavailableError(
             "No hay un proveedor de IA generativa configurado en el servidor. "
-            "Configurá GEMINI_API_KEY o GROQ_API_KEY en Render para habilitar el compositor."
+            "Configurá GEMINI_API_KEY en Render para habilitar el compositor."
         )
 
     temperature = 0.88 if variation == 0 else min(1.05, 0.94 + (variation % 3) * 0.04)
@@ -864,12 +827,12 @@ async def compose_original_lyrics(payload: Dict[str, Any]) -> Dict[str, Any]:
         raise LyricsComposerRateLimitError(
             f"El modo gratuito sin clave permite 1 composición cada {rate_limit_hit.retry_after_sec} segundos. "
             f"Esperá {rate_limit_hit.retry_after_sec}s para regenerar, o configurá una API Key gratuita "
-            "(GEMINI_API_KEY o GROQ_API_KEY) en Render para generación inmediata.",
+            "(GEMINI_API_KEY) en Render.",
             retry_after_sec=rate_limit_hit.retry_after_sec,
         )
 
     raise LyricsComposerUnavailableError(
         "El servicio de composición con IA generativa no está disponible temporalmente. "
-        "Reintentá en unos segundos (o configurá GEMINI_API_KEY / GROQ_API_KEY en Render para cuota dedicada). "
+        "Reintentá en unos segundos o verificá GEMINI_API_KEY en Render. "
         f"Detalle: {'; '.join(errors_seen[:3]) if errors_seen else 'sin respuesta del proveedor'}"
     )

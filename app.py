@@ -8711,31 +8711,15 @@ async def api_prompt_studio_presets(current_user: str = Depends(get_current_user
 
 @app.post("/api/prompt-studio/lyrics")
 async def api_prompt_studio_generate_lyrics(request: Request, current_user: str = Depends(get_current_user)):
-    if lyrics_composer_engine is None:
-        raise HTTPException(status_code=503, detail="Compositor automático de letras no disponible.")
+    if gemini_music_assistant is None:
+        raise HTTPException(status_code=503, detail="Asistente Gemini no disponible.")
+    data = await _read_json_body(request)
     try:
-        data = await request.json()
-    except Exception:
-        raise HTTPException(status_code=400, detail="Payload JSON inválido.")
-    if not isinstance(data, dict):
-        raise HTTPException(status_code=400, detail="Payload inválido.")
-    try:
-        result = await lyrics_composer_engine.compose_original_lyrics(data)
-    except lyrics_composer_engine.LyricsComposerValidationError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except lyrics_composer_engine.LyricsComposerRateLimitError as e:
-        return JSONResponse(
-            status_code=429,
-            content={"detail": str(e), "retry_after_sec": e.retry_after_sec},
-            headers={
-                "Cache-Control": "no-store, no-cache, must-revalidate",
-                "Retry-After": str(e.retry_after_sec),
-            },
-        )
-    except lyrics_composer_engine.LyricsComposerUnavailableError as e:
-        raise HTTPException(status_code=503, detail=str(e))
+        result = await gemini_music_assistant.generate_lyrics(_gemini_user_key(current_user), data)
+    except gemini_music_assistant.GeminiError as e:
+        return _gemini_error_response(e)
     return JSONResponse(
-        content={"status": "success", **result},
+        content={"status": "success", **result, "gemini": gemini_music_assistant.get_status()},
         headers={"Cache-Control": "no-store, no-cache, must-revalidate"},
     )
 
@@ -8768,7 +8752,7 @@ def _gemini_error_response(err: Any) -> JSONResponse:
         headers["Retry-After"] = str(int(err.retry_after))
     return JSONResponse(
         status_code=int(getattr(err, "http_status", 503)),
-        content={"detail": err.message, "code": err.code, "retry_after_sec": getattr(err, "retry_after", None), "gemini": gemini_music_assistant.get_status()},
+        content={"detail": err.message, "code": err.code, "provider_detail": getattr(err, "provider_detail", ""), "retry_after_sec": getattr(err, "retry_after", None), "gemini": gemini_music_assistant.get_status()},
         headers=headers,
     )
 
@@ -8784,6 +8768,14 @@ async def _read_json_body(request: Request) -> dict:
         if isinstance(v, str) and len(v) > 12000:
             raise HTTPException(status_code=400, detail=f"El campo «{k}» excede el tamaño permitido.")
     return data
+
+
+@app.get("/api/prompt-studio/gemini/probe")
+async def api_gemini_probe(current_user: str = Depends(get_current_user)):
+    if gemini_music_assistant is None:
+        raise HTTPException(status_code=503, detail="Asistente Gemini no disponible.")
+    res = await gemini_music_assistant.probe_gemini_live()
+    return JSONResponse(content=res, headers={"Cache-Control": "no-store, no-cache, must-revalidate"})
 
 
 @app.get("/api/prompt-studio/gemini/status")
@@ -8841,20 +8833,7 @@ async def api_gemini_both(request: Request, current_user: str = Depends(get_curr
         if e.code in ("validation", "duplicate", "user_rate_limited"):
             return _gemini_error_response(e)
         cfg = gemini_music_assistant.get_config()
-        if cfg["fallback_enabled"] and prompt_studio_engine is not None and lyrics_composer_engine is not None:
-            try:
-                style_fb = prompt_studio_engine.generate_style_prompt(data)
-                lyr_fb = await lyrics_composer_engine.compose_original_lyrics(data)
-                gemini_music_assistant.note_fallback_used()
-                return JSONResponse(content={
-                    "status": "success", "title": lyr_fb.get("title", ""), "lyrics": lyr_fb.get("lyrics", ""),
-                    "style": style_fb.get("prompt", ""), "language": lyr_fb.get("language", ""),
-                    "source": "fallback", "fallback_reason": e.code,
-                    "engine_label": f"Motor alternativo: {lyr_fb.get('provider_label', 'compositor existente')} + Style local",
-                    "zero_udio_credits": True, "gemini": gemini_music_assistant.get_status(),
-                }, headers={"Cache-Control": "no-store, no-cache, must-revalidate"})
-            except Exception:
-                pass
+        # No invocar proveedores externos no autorizados (Pollinations/Groq) como fallback.
         return _gemini_error_response(e)
     return JSONResponse(content={"status": "success", **res, "gemini": gemini_music_assistant.get_status()}, headers={"Cache-Control": "no-store, no-cache, must-revalidate"})
 

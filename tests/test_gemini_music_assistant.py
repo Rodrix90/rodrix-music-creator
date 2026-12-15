@@ -56,7 +56,7 @@ class _Client:
 
     async def post(self, url, headers=None, json=None):
         _Client.calls.append({"url": url, "headers": headers, "json": json})
-        item = _Client.queue.pop(0)
+        item = _Client.queue.pop(0) if len(_Client.queue) > 1 else _Client.queue[0]
         if isinstance(item, Exception):
             raise item
         return item
@@ -189,8 +189,8 @@ class TestGeminiCore(GeminiBase):
         _Client.calls, _Client.queue = [], [_Resp(503, {}), _Resp(503, {}), _Resp(503, {})]
         with self.assertRaises(gma.GeminiError) as c:
             run(gma.generate_style("u@x", {"description": "jazz"}))
-        self.assertEqual(c.exception.code, "unavailable")
-        self.assertEqual(len(_Client.calls), 3)  # reintentos acotados
+        self.assertEqual(c.exception.code, "overloaded")
+        self.assertEqual(len(_Client.calls), 4)  # 2 intentos primario + 2 modelos Flash de respaldo
 
     def test_12_timeout(self):
         _Client.queue = [httpx.ReadTimeout("t"), httpx.ReadTimeout("t"), httpx.ReadTimeout("t")]
@@ -227,7 +227,7 @@ class TestGeminiCore(GeminiBase):
 
             async def slow(*a, **k):
                 await gate.wait()
-                return {"style": "folk, acoustic guitar, 90 BPM"}
+                return {"style": "folk, acoustic guitar, 90 BPM"}, "gemini-3.5-flash-lite", 120
 
             with patch.object(gma, "_call_gemini_json", side_effect=slow):
                 t1 = asyncio.create_task(gma.generate_style("dup@x", {"description": "folk"}))
@@ -286,15 +286,15 @@ class TestGeminiEndpoints(GeminiBase):
         r = self.client.post("/api/prompt-studio/gemini/style", json={"description": "Acoustic rock, 95 BPM, male baritone vocals", "genre": "rock"})
         self.assertEqual(r.status_code, 200, r.text)
         self.assertEqual(r.json()["source"], "local_semantic_engine")
-        self.assertEqual(r.json()["fallback_reason"], "unavailable")
+        self.assertEqual(r.json()["fallback_reason"], "overloaded")
         self.assertEqual(r.json()["gemini"]["state"], "fallback_active")
 
     def test_05_fallback_disabled_returns_error(self):
-        _Client.queue = [_Resp(503, {}), _Resp(503, {}), _Resp(503, {})]
+        _Client.queue = [_Resp(503, {})]
         with patch.dict(os.environ, {"GEMINI_FALLBACK_ENABLED": "0"}):
             r = self.client.post("/api/prompt-studio/gemini/style", json={"description": "rock"})
         self.assertEqual(r.status_code, 503)
-        self.assertEqual(r.json()["code"], "unavailable")
+        self.assertEqual(r.json()["code"], "overloaded")
 
     def test_06_quota_returns_429_with_retry_after(self):
         _Client.queue = [_Resp(429, {}, {"retry-after": "30"})]
@@ -334,6 +334,19 @@ class TestGeminiEndpoints(GeminiBase):
             self.assertEqual((p["id"], p["model"]), ("gemini", "modelo-x"))
         with patch.dict(os.environ, {"GEMINI_API_KEY": SECRET, "GEMINI_FALLBACK_ENABLED": "0", "GROQ_API_KEY": "g"}):
             self.assertEqual([p["id"] for p in lce.get_configured_providers()], ["gemini"])
+
+    def test_11_lyrics_endpoint_uses_gemini_directly_and_switches_model_on_503(self):
+        _Client.queue = [_Resp(503, {"error": {"status": "UNAVAILABLE", "message": "high demand"}}),
+                         _Resp(503, {"error": {"status": "UNAVAILABLE", "message": "high demand"}}),
+                         _ok_resp({"title": "Luz Viva", "lyrics": LYR, "language": "es"})]
+        r = self.client.post("/api/prompt-studio/lyrics", json={"description": "canción de esperanza"})
+        self.assertEqual(r.status_code, 200, r.text)
+        d = r.json()
+        self.assertEqual(d["source"], "gemini")
+        self.assertEqual(d["model"], "gemini-3.6-flash")
+        self.assertEqual(d["title"], "Luz Viva")
+        self.assertNotIn("pollinations", r.text.lower())
+        self.assertNotIn("groq", r.text.lower())
 
 
 class TestGeminiFrontendAndSecurity(unittest.TestCase):

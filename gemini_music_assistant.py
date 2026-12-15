@@ -2,19 +2,16 @@
 """
 RODRIX MUSIC STUDIO — Google Gemini · AI Music Assistant (Prompt Lyrics / Prompt Style).
 
-Capa de texto únicamente (0 créditos UdioAPI, nunca genera audio ni usa servicios de audio).
-La API Key vive solo en el backend (variable de entorno) y nunca aparece en respuestas ni logs.
+Motor textual principal (0 créditos UdioAPI, nunca genera audio, nunca usa proveedores
+externos no autorizados como Pollinations o Groq).
+La API Key vive exclusivamente en el backend (variable de entorno) y nunca se expone.
 
-Configuración (entorno):
-  GEMINI_API_KEY            clave de Google AI Studio (sin ella la integración queda deshabilitada)
-  GEMINI_MODEL              modelo (por defecto `gemini-3.5-flash-lite`: nivel gratuito vigente según
-                            https://ai.google.dev/gemini-api/docs/pricing; reemplaza al deprecado gemini-2.5-flash)
-  GEMINI_ENABLED            "0"/"false" para apagarla explícitamente
+Variables de entorno:
+  GEMINI_API_KEY            clave de Google AI Studio (obligatoria para habilitar)
+  GEMINI_MODEL              modelo principal (por defecto `gemini-3.5-flash-lite`)
+  GEMINI_ENABLED            "0"/"false" para deshabilitar explícitamente
   GEMINI_TIMEOUT_SECONDS    timeout por solicitud (5–90, por defecto 40)
-  GEMINI_FALLBACK_ENABLED   "0"/"false" para impedir motores alternativos (por defecto activo)
-
-Transporte: REST oficial `generateContent` con `responseMimeType=application/json` + `responseSchema`
-(salida estructurada), vía httpx (ya dependencia del proyecto; no agrega paquetes a Render).
+  GEMINI_FALLBACK_ENABLED   "0"/"false" para impedir respaldo local (por defecto activo)
 """
 
 from __future__ import annotations
@@ -29,6 +26,13 @@ from typing import Any, Dict, List, Optional, Tuple
 import httpx
 
 DEFAULT_MODEL = "gemini-3.5-flash-lite"
+# Modelos Gemini Flash estables verificados en nivel gratuito (Free of charge en ai.google.dev/gemini-api/docs/pricing)
+# usados únicamente como respaldo interno ante HTTP 503 (saturación temporal) o 404 del modelo primario.
+FREE_FLASH_FALLBACK_MODELS = (
+    "gemini-3.5-flash-lite",
+    "gemini-3.6-flash",
+    "gemini-2.5-flash-lite",
+)
 API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
 
 LYRICS_MAX_CHARS = 5000
@@ -36,7 +40,6 @@ TITLE_MAX_CHARS = 100
 STYLE_MAX_CHARS = 1000
 MINIMAX_LYRICS_MAX_CHARS = 3000
 
-# Límites verificados en la documentación vigente de UdioAPI Pro v2 (2026-12).
 ENGINE_LIMITS: Dict[str, Dict[str, Any]] = {
     "udio_suno_v6": {"name": "Suno V6", "style_max": 1000, "lyrics_max": 5000, "supports_tags": True},
     "udio_suno_v6_mini": {"name": "Suno V6 Mini", "style_max": 1000, "lyrics_max": 5000, "supports_tags": True},
@@ -53,17 +56,21 @@ MAX_CONCURRENT_GLOBAL = 3
 class GeminiError(Exception):
     """Error controlado del asistente. `code` es estable para la UI y las pruebas."""
 
-    def __init__(self, code: str, message: str, http_status: int = 503, retry_after: Optional[int] = None):
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        http_status: int = 503,
+        retry_after: Optional[int] = None,
+        provider_detail: str = "",
+    ):
         super().__init__(message)
         self.code = code
         self.message = message
         self.http_status = http_status
         self.retry_after = retry_after
+        self.provider_detail = provider_detail
 
-
-# ---------------------------------------------------------------------------------------------
-# Configuración y estado (sin secretos)
-# ---------------------------------------------------------------------------------------------
 
 def _truthy(v: str, default: bool) -> bool:
     s = (v or "").strip().lower()
@@ -86,9 +93,21 @@ def get_config() -> Dict[str, Any]:
     }
 
 
+def _candidate_models(primary: str) -> List[str]:
+    out = [primary]
+    for m in FREE_FLASH_FALLBACK_MODELS:
+        if m not in out:
+            out.append(m)
+    return out
+
+
 _STATE: Dict[str, Any] = {
     "last_success_at": 0.0,
+    "last_model_used": "",
+    "last_latency_ms": 0,
+    "last_http_status": 0,
     "last_error_code": "",
+    "last_error_detail": "",
     "last_error_at": 0.0,
     "rate_limited_until": 0.0,
     "last_engine_used": "",
@@ -99,49 +118,89 @@ _GLOBAL_SEM = asyncio.Semaphore(MAX_CONCURRENT_GLOBAL)
 
 
 def reset_runtime_state_for_tests() -> None:
-    _STATE.update({"last_success_at": 0.0, "last_error_code": "", "last_error_at": 0.0, "rate_limited_until": 0.0, "last_engine_used": ""})
+    _STATE.update({
+        "last_success_at": 0.0,
+        "last_model_used": "",
+        "last_latency_ms": 0,
+        "last_http_status": 0,
+        "last_error_code": "",
+        "last_error_detail": "",
+        "last_error_at": 0.0,
+        "rate_limited_until": 0.0,
+        "last_engine_used": "",
+    })
     _USER_CALLS.clear()
     _IN_FLIGHT.clear()
 
 
+def _sanitize_error_detail(text: str) -> str:
+    s = re.sub(r"AIza[0-9A-Za-z_\-]{16,}", "[REDACTED_KEY]", str(text or ""))
+    s = re.sub(r"key=[^&\s\"']+", "key=[REDACTED]", s, flags=re.IGNORECASE)
+    return re.sub(r"\s+", " ", s).strip()[:240]
+
+
+def _extract_google_error_detail(resp: httpx.Response) -> str:
+    try:
+        j = resp.json()
+        err = j.get("error") if isinstance(j, dict) else None
+        if isinstance(err, dict):
+            st = str(err.get("status") or "").strip()
+            msg = str(err.get("message") or "").strip()
+            return _sanitize_error_detail(f"{st}: {msg}" if st and msg else (msg or st))
+    except Exception:
+        pass
+    try:
+        return _sanitize_error_detail(getattr(resp, "text", "") or "")
+    except Exception:
+        return ""
+
+
 def get_status() -> Dict[str, Any]:
-    """Estado honesto: `available` solo tras al menos una respuesta válida real; antes es `configured`."""
+    """Estado honesto y diferenciado (nunca marca conectado sin respuesta real exitosa)."""
     cfg = get_config()
     now = time.time()
+    err_recent = _STATE["last_error_at"] > _STATE["last_success_at"] and (now - _STATE["last_error_at"] < 300)
+    ec = _STATE["last_error_code"]
+
     if not cfg["enabled_flag"]:
-        state, label = "disabled", "Gemini deshabilitado (GEMINI_ENABLED)"
+        state, label = "disabled", "Gemini deshabilitado"
     elif not cfg["api_key_present"]:
         state, label = "not_configured", "Gemini no configurado"
     elif _STATE["rate_limited_until"] > now:
-        state, label = "rate_limited", "Límite temporal alcanzado"
+        state, label = "rate_limited", "Cuota agotada"
     elif _STATE["last_engine_used"] == "fallback" and _STATE["last_error_at"] >= _STATE["last_success_at"]:
-        state, label = "fallback_active", "Motor alternativo activo"
-    elif _STATE["last_error_code"] in ("unavailable", "timeout") and _STATE["last_error_at"] > _STATE["last_success_at"] and now - _STATE["last_error_at"] < 300:
-        state, label = "unavailable", "Servicio temporalmente no disponible"
+        state, label = "fallback_active", "Motor local de respaldo activo"
+    elif err_recent and ec == "auth":
+        state, label = "auth", "API Key inválida"
+    elif err_recent and ec == "model_unavailable":
+        state, label = "model_unavailable", "Modelo no disponible"
+    elif err_recent and ec in ("overloaded", "unavailable", "timeout"):
+        state, label = "overloaded", "Modelo temporalmente saturado"
     elif _STATE["last_success_at"] > 0:
-        state, label = "available", "Gemini disponible"
+        state, label = "available", "Gemini conectado y operativo"
     else:
         state, label = "configured", "Gemini configurado (sin verificar)"
+
     return {
         "state": state,
         "label": label,
         "provider": "Google Gemini · AI Music Assistant",
-        "model": cfg["model"],
+        "model": _STATE["last_model_used"] or cfg["model"],
+        "configured_model": cfg["model"],
         "configured": cfg["api_key_present"] and cfg["enabled_flag"],
         "verified": _STATE["last_success_at"] > 0,
         "fallback_enabled": cfg["fallback_enabled"],
         "retry_after_sec": max(0, int(_STATE["rate_limited_until"] - now)) if state == "rate_limited" else 0,
+        "last_http_status": _STATE["last_http_status"],
+        "last_latency_ms": _STATE["last_latency_ms"],
+        "last_error_code": _STATE["last_error_code"],
+        "last_error_detail": _STATE["last_error_detail"],
         "free_tier_note": (
-            "Nivel gratuito de Gemini API: según los términos de Google, el contenido enviado puede usarse para "
-            "mejorar sus productos. No ingreses información privada ni confidencial. Una suscripción Google AI Pro "
-            "no equivale a cuota de Gemini API."
+            "Nivel gratuito de Gemini API: el contenido enviado puede usarse por Google para mejorar sus productos. "
+            "No ingreses información privada ni confidencial."
         ),
     }
 
-
-# ---------------------------------------------------------------------------------------------
-# Control de uso por usuario y duplicados
-# ---------------------------------------------------------------------------------------------
 
 def _check_user_budget(user: str) -> None:
     now = time.time()
@@ -154,26 +213,28 @@ def _check_user_budget(user: str) -> None:
     _USER_CALLS[user] = calls
 
 
-# ---------------------------------------------------------------------------------------------
-# Llamada a Gemini (salida estructurada)
-# ---------------------------------------------------------------------------------------------
-
-def _sanitize_for_log(text: str) -> str:
-    s = re.sub(r"AIza[0-9A-Za-z_\-]{20,}", "[KEY]", str(text or ""))
-    return s[:160]
-
-
-async def _call_gemini_json(system_prompt: str, user_prompt: str, schema: Dict[str, Any], temperature: float = 0.8, max_tokens: int = 2600) -> Dict[str, Any]:
+async def _call_gemini_json(
+    system_prompt: str,
+    user_prompt: str,
+    schema: Dict[str, Any],
+    temperature: float = 0.8,
+    max_tokens: int = 2600,
+) -> Tuple[Dict[str, Any], str, int]:
+    """
+    Llama a Gemini `generateContent` con salida estructurada JSON.
+    Ante HTTP 503/5xx aplica backoff exponencial (0.8s, 1.6s) y, si persiste,
+    evalúa el siguiente modelo Gemini Flash estable del nivel gratuito.
+    Devuelve `(objeto_json, modelo_usado, latencia_ms)`.
+    """
     cfg = get_config()
     if not cfg["enabled_flag"]:
         raise GeminiError("disabled", "Gemini está deshabilitado en el servidor.", 503)
     if not cfg["api_key_present"]:
         raise GeminiError("not_configured", "Gemini no está configurado en el servidor (falta GEMINI_API_KEY).", 503)
     if _STATE["rate_limited_until"] > time.time():
-        raise GeminiError("rate_limited", "Gemini alcanzó su límite temporal. Reintentá en unos segundos.", 429, int(_STATE["rate_limited_until"] - time.time()) + 1)
+        raise GeminiError("rate_limited", "Cuota de Gemini agotada temporalmente. Reintentá en unos segundos.", 429, int(_STATE["rate_limited_until"] - time.time()) + 1)
 
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
-    url = f"{API_BASE}/{cfg['model']}:generateContent"
     body = {
         "systemInstruction": {"parts": [{"text": system_prompt}]},
         "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
@@ -184,48 +245,77 @@ async def _call_gemini_json(system_prompt: str, user_prompt: str, schema: Dict[s
             "responseSchema": schema,
         },
     }
+
+    models_to_try = _candidate_models(cfg["model"])
     last_exc: Optional[GeminiError] = None
+    t0 = time.monotonic()
+
     async with _GLOBAL_SEM:
         async with httpx.AsyncClient(timeout=httpx.Timeout(cfg["timeout"], connect=10.0)) as client:
-            for attempt in range(3):
-                try:
-                    resp = await client.post(url, headers={"x-goog-api-key": api_key, "Content-Type": "application/json"}, json=body)
-                except (httpx.TimeoutException, httpx.NetworkError) as e:
-                    last_exc = GeminiError("timeout", "Gemini no respondió a tiempo.", 504)
-                    _STATE.update(last_error_code="timeout", last_error_at=time.time())
-                    if attempt < 2:
-                        await asyncio.sleep(1.0 * (attempt + 1))
-                        continue
-                    raise last_exc
-                sc = resp.status_code
-                if sc == 200:
-                    return _extract_json(resp)
-                if sc == 429:
-                    retry = 30
+            for m_idx, model_name in enumerate(models_to_try):
+                url = f"{API_BASE}/{model_name}:generateContent"
+                max_attempts = 2 if m_idx == 0 else 1
+                for attempt in range(max_attempts):
                     try:
-                        retry = int(float(resp.headers.get("retry-after", "30")))
-                    except Exception:
-                        pass
-                    _STATE.update(rate_limited_until=time.time() + max(5, min(300, retry)), last_error_code="rate_limited", last_error_at=time.time())
-                    raise GeminiError("rate_limited", "Cuota de Gemini agotada o límite por minuto alcanzado.", 429, retry)
-                if sc in (401, 403):
-                    _STATE.update(last_error_code="auth", last_error_at=time.time())
-                    raise GeminiError("auth", "Gemini rechazó la credencial configurada en el servidor (HTTP %d)." % sc, 503)
-                if sc == 404:
-                    _STATE.update(last_error_code="model_unavailable", last_error_at=time.time())
-                    raise GeminiError("model_unavailable", f"El modelo Gemini «{cfg['model']}» no está disponible.", 503)
-                if sc == 400:
-                    _STATE.update(last_error_code="bad_request", last_error_at=time.time())
-                    raise GeminiError("bad_request", "Gemini rechazó la solicitud (HTTP 400).", 502)
-                if 500 <= sc < 600:
-                    last_exc = GeminiError("unavailable", f"Gemini respondió HTTP {sc}.", 503)
-                    _STATE.update(last_error_code="unavailable", last_error_at=time.time())
-                    if attempt < 2:
-                        await asyncio.sleep(1.5 * (attempt + 1))
-                        continue
-                    raise last_exc
-                raise GeminiError("unavailable", f"Respuesta inesperada de Gemini (HTTP {sc}).", 503)
-    raise last_exc or GeminiError("unavailable", "Gemini no disponible.", 503)
+                        resp = await client.post(
+                            url,
+                            headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
+                            json=body,
+                        )
+                    except (httpx.TimeoutException, httpx.NetworkError):
+                        last_exc = GeminiError("timeout", "Gemini no respondió a tiempo.", 504)
+                        _STATE.update(last_http_status=504, last_error_code="timeout", last_error_detail="Timeout/red", last_error_at=time.time())
+                        if attempt + 1 < max_attempts:
+                            await asyncio.sleep(0.8 * (2 ** attempt))
+                            continue
+                        break
+
+                    sc = resp.status_code
+                    _STATE["last_http_status"] = sc
+                    if sc == 200:
+                        obj = _extract_json(resp)
+                        lat_ms = int((time.monotonic() - t0) * 1000)
+                        return obj, model_name, lat_ms
+
+                    detail = _extract_google_error_detail(resp)
+                    if sc == 429:
+                        retry = 30
+                        try:
+                            retry = int(float(resp.headers.get("retry-after", "30")))
+                        except Exception:
+                            pass
+                        _STATE.update(
+                            rate_limited_until=time.time() + max(5, min(300, retry)),
+                            last_error_code="rate_limited",
+                            last_error_detail=detail,
+                            last_error_at=time.time(),
+                        )
+                        raise GeminiError("rate_limited", "Cuota de Gemini agotada temporalmente.", 429, retry, detail)
+                    if sc in (401, 403):
+                        _STATE.update(last_error_code="auth", last_error_detail=detail, last_error_at=time.time())
+                        raise GeminiError("auth", f"API Key de Gemini inválida o sin permisos (HTTP {sc}).", 503, provider_detail=detail)
+                    if sc == 400:
+                        _STATE.update(last_error_code="bad_request", last_error_detail=detail, last_error_at=time.time())
+                        raise GeminiError("bad_request", f"Gemini rechazó la solicitud (HTTP 400): {detail or 'parámetros inválidos'}", 502, provider_detail=detail)
+                    if sc == 404:
+                        last_exc = GeminiError("model_unavailable", f"El modelo Gemini «{model_name}» no está disponible.", 503, provider_detail=detail)
+                        _STATE.update(last_error_code="model_unavailable", last_error_detail=detail, last_error_at=time.time())
+                        break
+                    if sc == 503 or 500 <= sc < 600:
+                        code = "overloaded" if sc == 503 else "unavailable"
+                        msg = (
+                            f"El modelo Gemini ({model_name}) está temporalmente saturado (HTTP 503)."
+                            if sc == 503 else f"Gemini respondió HTTP {sc}."
+                        )
+                        last_exc = GeminiError(code, msg, 503, provider_detail=detail)
+                        _STATE.update(last_error_code=code, last_error_detail=detail, last_error_at=time.time())
+                        if attempt + 1 < max_attempts:
+                            await asyncio.sleep(0.8 * (2 ** attempt))
+                            continue
+                        break
+                    raise GeminiError("unavailable", f"Respuesta inesperada de Gemini (HTTP {sc}).", 503, provider_detail=detail)
+
+    raise last_exc or GeminiError("overloaded", "Gemini no disponible temporalmente.", 503)
 
 
 def _extract_json(resp: httpx.Response) -> Dict[str, Any]:
@@ -242,17 +332,71 @@ def _extract_json(resp: httpx.Response) -> Dict[str, Any]:
             raise ValueError("no es objeto")
         return obj
     except Exception:
-        _STATE.update(last_error_code="invalid_response", last_error_at=time.time())
+        _STATE.update(last_error_code="invalid_response", last_error_detail="JSON inválido o incompleto", last_error_at=time.time())
         raise GeminiError("invalid_response", "Gemini devolvió una respuesta inválida o incompleta.", 502)
 
 
-# ---------------------------------------------------------------------------------------------
-# Validación / limpieza de resultados
-# ---------------------------------------------------------------------------------------------
+async def probe_gemini_live() -> Dict[str, Any]:
+    """
+    Diagnóstico en vivo (solo lectura + ping mínimo):
+      1. Lista modelos Flash disponibles para la API Key en `/v1beta/models`.
+      2. Ejecuta una solicitud mínima de texto estructurado para confirmar estado operativo y latencia.
+    Nunca expone la API Key.
+    """
+    cfg = get_config()
+    if not cfg["api_key_present"] or not cfg["enabled_flag"]:
+        return {"ok": False, "status": get_status(), "available_flash_models": []}
+    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    flash_models: List[str] = []
+    list_http = 0
+    list_err = ""
+    async with httpx.AsyncClient(timeout=httpx.Timeout(15.0, connect=8.0)) as client:
+        try:
+            r = await client.get(API_BASE, headers={"x-goog-api-key": api_key})
+            list_http = r.status_code
+            if r.status_code == 200:
+                for m in (r.json().get("models") or []):
+                    name = str(m.get("name") or "").replace("models/", "")
+                    methods = m.get("supportedGenerationMethods") or []
+                    if "flash" in name.lower() and "generateContent" in methods:
+                        flash_models.append(name)
+            else:
+                list_err = _extract_google_error_detail(r)
+        except Exception as e:
+            list_err = _sanitize_error_detail(type(e).__name__)
+
+    ping_ok = False
+    ping_model = ""
+    ping_ms = 0
+    ping_error = ""
+    try:
+        obj, ping_model, ping_ms = await _call_gemini_json(
+            "Responde solo JSON.",
+            "Devuelve ok=true.",
+            {"type": "OBJECT", "properties": {"ok": {"type": "BOOLEAN"}}, "required": ["ok"]},
+            temperature=0.2,
+            max_tokens=40,
+        )
+        ping_ok = bool(obj.get("ok") is True)
+        if ping_ok:
+            _ok(ping_model, ping_ms)
+    except GeminiError as ge:
+        ping_error = f"{ge.code} (HTTP {ge.http_status}): {ge.provider_detail or ge.message}"
+
+    return {
+        "ok": ping_ok,
+        "models_list_http": list_http,
+        "models_list_error": list_err,
+        "available_flash_models": sorted(flash_models)[:20],
+        "ping_model": ping_model,
+        "ping_latency_ms": ping_ms,
+        "ping_error": ping_error,
+        "status": get_status(),
+    }
+
 
 _FENCE_RE = re.compile(r"```[a-z]*|```", re.IGNORECASE)
 _ASSISTANT_PREFIX_RE = re.compile(r"^\s*(?:claro|por supuesto|aquí tienes|aqui tienes|here(?:'s| is)|sure|certainly)\b[^\n]*\n", re.IGNORECASE)
-_ALLOWED_TAG_RE = re.compile(r"^\[(?:Intro|Verse(?: \d+)?|Pre-Chorus|Chorus|Bridge|Instrumental|Final Chorus|Outro|Hook|Interlude)\]$", re.IGNORECASE)
 
 
 def clean_lyrics(text: str) -> str:
@@ -306,10 +450,6 @@ def resolve_engine(engine_id: Optional[str]) -> Tuple[str, Dict[str, Any]]:
 def _c(v: Any, n: int = 600) -> str:
     return re.sub(r"\s+", " ", str(v or "")).strip()[:n]
 
-
-# ---------------------------------------------------------------------------------------------
-# Prompts
-# ---------------------------------------------------------------------------------------------
 
 LYRICIST_SYSTEM = (
     "Eres un compositor y letrista profesional. Escribes letras ORIGINALES, cantables y coherentes: "
@@ -380,22 +520,20 @@ def _lyrics_brief(d: Dict[str, Any], lang_hint: str, mode: str, lyric_limit: int
         v = _c(d.get(key))
         if v:
             lines.append(f"- {label}: {v}")
-    cur = str(d.get("current_lyrics") or "").strip()[:LYRICS_MAX_CHARS]
+    cur = str(d.get("current_lyrics") or d.get("previous_lyrics") or "").strip()[:LYRICS_MAX_CHARS]
     if mode == "improve" and cur:
         lines.append(
             "\nMEJORA esta letra manteniendo su tema, historia e identidad (no la reemplaces por otra canción): refina métrica, rimas, "
             "imágenes, coherencia y estructura; devuelve la letra completa mejorada.\nLETRA ACTUAL:\n" + cur
         )
+    elif mode == "new" and cur:
+        lines.append("\nVersión anterior que NO debes repetir ni parafrasear:\n" + cur[:600])
     return "\n".join(lines)
 
 
 def _lang_name(code: str) -> str:
     return {"es": "Español", "en": "English", "pt": "Português"}.get(str(code or "").lower()[:2], "el mismo idioma de la descripción del usuario")
 
-
-# ---------------------------------------------------------------------------------------------
-# Operaciones públicas
-# ---------------------------------------------------------------------------------------------
 
 async def _guarded(user: str, op: str, coro_factory):
     key = f"{user}:{op}"
@@ -409,8 +547,16 @@ async def _guarded(user: str, op: str, coro_factory):
         _IN_FLIGHT.discard(key)
 
 
-def _ok() -> None:
-    _STATE.update(last_success_at=time.time(), last_error_code="", last_engine_used="gemini")
+def _ok(model_used: str, latency_ms: int) -> None:
+    _STATE.update(
+        last_success_at=time.time(),
+        last_model_used=model_used,
+        last_latency_ms=latency_ms,
+        last_http_status=200,
+        last_error_code="",
+        last_error_detail="",
+        last_engine_used="gemini",
+    )
 
 
 async def generate_style(user: str, data: Dict[str, Any], improve: bool = False) -> Dict[str, Any]:
@@ -422,18 +568,45 @@ async def generate_style(user: str, data: Dict[str, Any], improve: bool = False)
 
     async def run():
         brief = _style_brief(data, lim["style_max"], lim["name"], "improve" if improve else "new")
-        obj = await _call_gemini_json(PRODUCER_SYSTEM, brief, SCHEMA_STYLE, temperature=0.6, max_tokens=700)
+        obj, model_used, lat_ms = await _call_gemini_json(PRODUCER_SYSTEM, brief, SCHEMA_STYLE, temperature=0.6, max_tokens=700)
         style = clean_style(obj.get("style"), lim["style_max"])
         if len(style) < 8:
             raise GeminiError("invalid_response", "Gemini devolvió un Style vacío o demasiado corto.", 502)
-        _ok()
+        _ok(model_used, lat_ms)
         return {
             "style": style, "prompt": style, "char_count": len(style), "max_chars": lim["style_max"],
-            "engine_id": eid, "engine_name": lim["name"], "source": "gemini", "model": get_config()["model"],
-            "improved": bool(improve), "zero_udio_credits": True,
+            "engine_id": eid, "engine_name": lim["name"], "source": "gemini", "model": model_used,
+            "latency_ms": lat_ms, "improved": bool(improve), "zero_udio_credits": True,
             "note": "Descripción textual: el motor musical interpreta el prompt; no garantiza BPM, tonalidad ni calidad Hi-Fi exactos.",
         }
     return await _guarded(user, "style", run)
+
+
+async def generate_lyrics(user: str, data: Dict[str, Any]) -> Dict[str, Any]:
+    if not any(_c(data.get(k)) for k in ("description", "theme", "main_message", "emotions", "required_words", "genre", "additional_instructions")):
+        raise GeminiError("validation", "Describí brevemente la canción antes de generar la letra.", 400)
+    eid, lim = resolve_engine(data.get("engine_id"))
+    limit = min(LYRICS_MAX_CHARS, lim["lyrics_max"])
+    lang = _lang_name(str(data.get("language") or ""))
+    prev_title = clean_title(data.get("previous_title") or data.get("current_title"))
+    keep_title = bool(data.get("keep_title")) and bool(prev_title)
+
+    async def run():
+        obj, model_used, lat_ms = await _call_gemini_json(LYRICIST_SYSTEM, _lyrics_brief(data, lang, "new", limit), SCHEMA_LYRICS, temperature=0.9, max_tokens=3400)
+        lyrics = clean_lyrics(obj.get("lyrics"))
+        if len(lyrics) < 40:
+            raise GeminiError("invalid_response", "Gemini devolvió una letra incompleta.", 502)
+        lyrics = trim_lyrics(lyrics, limit)
+        title = prev_title if keep_title else clean_title(obj.get("title"))
+        _ok(model_used, lat_ms)
+        return {
+            "title": title, "lyrics": lyrics, "prompt": lyrics, "language": str(obj.get("language") or "es")[:20],
+            "char_count": len(lyrics), "max_chars": limit, "title_char_count": len(title), "title_max_chars": TITLE_MAX_CHARS,
+            "engine_id": eid, "engine_name": lim["name"], "source": "gemini", "provider": "gemini",
+            "provider_label": "Google Gemini · AI Music Assistant", "model": model_used, "latency_ms": lat_ms,
+            "engine_label": f"Google Gemini ({model_used}) · 0 créditos UdioAPI", "zero_udio_credits": True,
+        }
+    return await _guarded(user, "lyrics", run)
 
 
 async def generate_lyrics_improve(user: str, data: Dict[str, Any]) -> Dict[str, Any]:
@@ -447,17 +620,17 @@ async def generate_lyrics_improve(user: str, data: Dict[str, Any]) -> Dict[str, 
     lang = _lang_name(str(data.get("language") or ""))
 
     async def run():
-        obj = await _call_gemini_json(LYRICIST_SYSTEM, _lyrics_brief(data, lang, "improve", limit), SCHEMA_LYRICS, temperature=0.75, max_tokens=3400)
+        obj, model_used, lat_ms = await _call_gemini_json(LYRICIST_SYSTEM, _lyrics_brief(data, lang, "improve", limit), SCHEMA_LYRICS, temperature=0.75, max_tokens=3400)
         lyrics = clean_lyrics(obj.get("lyrics"))
         if len(lyrics) < 40:
             raise GeminiError("invalid_response", "Gemini devolvió una letra vacía o incompleta; se conservó tu letra.", 502)
         lyrics = trim_lyrics(lyrics, limit)
         title = prev_title if keep_title else (clean_title(obj.get("title")) or prev_title)
-        _ok()
+        _ok(model_used, lat_ms)
         return {
             "title": title, "lyrics": lyrics, "prompt": lyrics, "language": str(obj.get("language") or "")[:20],
             "char_count": len(lyrics), "max_chars": limit, "engine_id": eid, "engine_name": lim["name"],
-            "source": "gemini", "model": get_config()["model"], "improved": True, "zero_udio_credits": True,
+            "source": "gemini", "model": model_used, "latency_ms": lat_ms, "improved": True, "zero_udio_credits": True,
         }
     return await _guarded(user, "lyrics_improve", run)
 
@@ -472,19 +645,19 @@ async def generate_both(user: str, data: Dict[str, Any]) -> Dict[str, Any]:
     brief = _lyrics_brief(data, lang, "new", lyr_limit) + "\n\nSTYLE (inglés técnico, coherente con la letra):\n" + _style_brief(data, lim["style_max"], lim["name"], "new")
 
     async def run():
-        obj = await _call_gemini_json(system, brief, SCHEMA_BOTH, temperature=0.85, max_tokens=4000)
+        obj, model_used, lat_ms = await _call_gemini_json(system, brief, SCHEMA_BOTH, temperature=0.85, max_tokens=4000)
         lyrics = trim_lyrics(clean_lyrics(obj.get("lyrics")), lyr_limit)
         style = clean_style(obj.get("style"), lim["style_max"])
         if len(lyrics) < 40 or len(style) < 8:
             raise GeminiError("invalid_response", "Gemini devolvió un resultado incompleto; no se modificó nada.", 502)
-        _ok()
+        _ok(model_used, lat_ms)
         return {
             "title": clean_title(obj.get("title")), "lyrics": lyrics, "style": style,
             "language": str(obj.get("language") or "")[:20],
             "lyrics_char_count": len(lyrics), "lyrics_max_chars": lyr_limit,
             "style_char_count": len(style), "style_max_chars": lim["style_max"],
-            "engine_id": eid, "engine_name": lim["name"], "source": "gemini", "model": get_config()["model"],
-            "zero_udio_credits": True,
+            "engine_id": eid, "engine_name": lim["name"], "source": "gemini", "model": model_used,
+            "latency_ms": lat_ms, "zero_udio_credits": True,
         }
     return await _guarded(user, "both", run)
 
