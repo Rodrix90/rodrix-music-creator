@@ -43,7 +43,7 @@ UDIO_LYRICS_MAX_CHARS = 5000
 UDIO_LYRICS_COMFORT_CHARS = 3400
 UDIO_TITLE_MAX_CHARS = 100
 
-DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"  # gemini-2.5-flash está deprecado (redirige a este modelo)
 DEFAULT_GROQ_MODEL = "llama-3.3-70b-versatile"
 DEFAULT_OPENROUTER_MODEL = "meta-llama/llama-3.3-70b-instruct:free"
 DEFAULT_OPENAI_MODEL = "gpt-4o-mini"
@@ -438,11 +438,12 @@ def get_configured_providers() -> List[Dict[str, Any]]:
     """
     providers: List[Dict[str, Any]] = []
 
-    if os.environ.get("GEMINI_API_KEY", "").strip():
+    _gem_on = os.environ.get("GEMINI_ENABLED", "").strip().lower() not in ("0", "false", "no", "off")
+    if _gem_on and os.environ.get("GEMINI_API_KEY", "").strip():
         providers.append({
             "id": "gemini",
             "label": "Google Gemini API (Free Tier)",
-            "model": os.environ.get("GEMINI_LYRICS_MODEL", DEFAULT_GEMINI_MODEL).strip() or DEFAULT_GEMINI_MODEL,
+            "model": (os.environ.get("GEMINI_MODEL", "").strip() or os.environ.get("GEMINI_LYRICS_MODEL", DEFAULT_GEMINI_MODEL).strip() or DEFAULT_GEMINI_MODEL),
             "zero_cost": True,
             "requires_key": True,
         })
@@ -485,6 +486,9 @@ def get_configured_providers() -> List[Dict[str, Any]]:
             "requires_key": False,
             "authenticated": has_pol_key,
         })
+
+    if os.environ.get("GEMINI_FALLBACK_ENABLED", "").strip().lower() in ("0", "false", "no", "off") and any(p["id"] == "gemini" for p in providers):
+        providers = [p for p in providers if p["id"] == "gemini"]
 
     return providers
 
@@ -541,6 +545,10 @@ async def _call_gemini(
     )
     if resp.status_code == 429:
         raise LyricsComposerRateLimitError("Gemini alcanzó su cuota por minuto; reintentá en unos segundos.", retry_after_sec=20)
+    if resp.status_code in (401, 403):
+        raise LyricsComposerUnavailableError("Gemini rechazó la credencial del servidor")
+    if resp.status_code == 404:
+        raise LyricsComposerUnavailableError("Modelo Gemini no disponible")
     if resp.status_code != 200:
         raise LyricsComposerUnavailableError(f"Gemini HTTP {resp.status_code}")
     data = resp.json()

@@ -1291,3 +1291,20 @@
 @media (max-width: 720px) {
   .prod-select { width: 100%; }
 }
+
+/* ==========================================================================
+   Google Gemini · AI Music Assistant (Prompt Studio) — Pure Hi-Fi
+   ========================================================================== */
+.gem-bar {
+  display: flex; align-items: center; gap: 9px; flex-wrap: wrap;
+  background: #1C1C1E; border: 1px solid #38383D; border-radius: 10px;
+  padding: 7px 12px; margin-bottom: 12px; font-size: 12px; color: #fff;
+}
+.gem-title { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; letter-spacing: .01em; }
+.gem-title i { color: #00FFFF; }
+.gem-state { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 11px; color: #A1A1AA; }
+.gem-dot { width: 8px; height: 8px; border-radius: 50%; background: #52525B; flex: 0 0 auto; }
+.gem-dot.ok { background: #00FFFF; box-shadow: 0 0 6px rgba(0,255,255,.55); }
+.gem-dot.warn { background: #FBBF24; }
+.gem-dot.off { background: #52525B; }
+#view-prompt .ps-btn-row .btn-main[disabled], #view-prompt .ps-btn-row .btn-sec[disabled] { opacity: .45; cursor: not-allowed; }

@@ -2635,6 +2635,222 @@
     };
   })();
 
+  // ========================================================================
+  // 2c. GOOGLE GEMINI · AI MUSIC ASSISTANT (Prompt Lyrics / Prompt Style)
+  //     Solo backend: la API Key nunca llega al navegador. Conserva el contenido ante errores.
+  // ========================================================================
+  window.RodrixGeminiAssistant = (function () {
+    let status = null;
+    let busy = false;
+
+    const STYLE_FIELDS = [
+      ['genre', 'psStyleGenre'], ['subgenre', 'psStyleSubgenre'], ['era', 'psStyleEra'], ['vocal_type', 'psStyleVocalType'],
+      ['vocal_format', 'psStyleVocalFormat'], ['vocal_harmonies', 'psStyleHarmonies'], ['backing_vocals', 'psStyleBacking'],
+      ['guitar', 'psStyleGuitar'], ['bass', 'psStyleBass'], ['drums', 'psStyleDrums'], ['piano', 'psStylePiano'],
+      ['organ', 'psStyleOrgan'], ['extra_instruments', 'psStyleExtraInst'], ['time_signature', 'psStyleMeter'],
+      ['musical_key', 'psStyleKey'], ['chord_progression', 'psStyleChords'], ['dynamics', 'psStyleDynamics'],
+      ['atmosphere', 'psStyleAtmosphere'], ['production_type', 'psStyleProduction'], ['sound_quality', 'psStyleQuality'],
+      ['mix_characteristics', 'psStyleMix'], ['structure', 'psStyleStructure'], ['additional_instructions', 'psStyleExtra'],
+    ];
+    const LYRIC_FIELDS = [
+      ['theme', 'psLyricsTheme'], ['required_words', 'psLyricsWords'], ['emotions', 'psLyricsEmotions'],
+      ['main_message', 'psLyricsMessage'], ['genre', 'psLyricsGenre'], ['structure', 'psLyricsStructure'],
+      ['additional_instructions', 'psLyricsExtra'],
+    ];
+
+    const _gtoast = (m, t) => { try { (window.showToast || toast)(m, t); } catch (_) {} };
+    const v = (id) => { const el = byId(id); return el ? String(el.value || '').trim() : ''; };
+    const setV = (id, val) => {
+      const el = byId(id);
+      if (!el) return;
+      el.value = val == null ? '' : String(val);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+
+    function engineId() {
+      try {
+        const e = window.RodrixMultiEngine && window.RodrixMultiEngine.getSelectedEngine && window.RodrixMultiEngine.getSelectedEngine();
+        return (e && e.engine_id) || 'udio_suno_v6';
+      } catch (_) { return 'udio_suno_v6'; }
+    }
+
+    function stylePayload(extra) {
+      const p = { description: v('psStyleDesc'), engine_id: engineId(), bpm: v('psStyleBpm') ? parseInt(v('psStyleBpm'), 10) : null };
+      STYLE_FIELDS.forEach(([k, id]) => { p[k] = v(id); });
+      p.exclude_styles = v('excludeInput');
+      return Object.assign(p, extra || {});
+    }
+
+    function lyricsPayload(extra) {
+      const p = { description: v('psLyricsDesc'), engine_id: engineId(), language: v('psLyricsLang') || 'auto' };
+      LYRIC_FIELDS.forEach(([k, id]) => { p[k] = v(id); });
+      return Object.assign(p, extra || {});
+    }
+
+    function stateClass(s) {
+      return { available: 'ok', configured: 'ok', fallback_active: 'warn', rate_limited: 'warn', unavailable: 'warn' }[s] || 'off';
+    }
+
+    function renderBar() {
+      const host = byId('psGeminiBar');
+      if (!host) return;
+      const s = status || { state: 'not_configured', label: 'Consultando…', model: '' };
+      host.innerHTML = `
+        <span class="gem-dot ${stateClass(s.state)}"></span>
+        <strong class="gem-title"><i class="ph ph-sparkle"></i> Google Gemini · AI Music Assistant</strong>
+        <span class="gem-state" id="psGeminiState">${escHtml(s.label)}${s.model && s.configured ? ' · ' + escHtml(s.model) : ''}${s.state === 'rate_limited' && s.retry_after_sec ? ' (' + s.retry_after_sec + 's)' : ''}</span>`;
+      host.title = s.free_tier_note || '';
+      const ok = Boolean(s.configured);
+      ['psGemImproveLyricsBtn', 'psGemStyleBtn', 'psGemImproveStyleBtn', 'psGemBothBtn'].forEach((id) => {
+        const b = byId(id);
+        if (!b) return;
+        b.disabled = busy || !ok;
+        b.title = ok ? '' : 'Gemini no está configurado: se usa el motor existente.';
+      });
+      const lg = byId('psLyricsGenBtn');
+      if (lg) { const sp = lg.querySelector('span'); if (sp) sp.textContent = ok ? 'Generar letra con Gemini' : 'GENERAR LETRA'; }
+    }
+
+    async function refreshStatus() {
+      try {
+        const r = await fetch('/api/prompt-studio/gemini/status', { cache: 'no-store', credentials: 'same-origin' });
+        if (r.ok) status = await r.json();
+      } catch (_) {}
+      renderBar();
+      return status;
+    }
+
+    function inject() {
+      const card = document.querySelector('#view-prompt .form-card');
+      const tabs = card && card.querySelector('.ps-tabs');
+      if (!card || !tabs || byId('psGeminiBar')) return;
+      const bar = document.createElement('div');
+      bar.id = 'psGeminiBar';
+      bar.className = 'gem-bar';
+      bar.setAttribute('role', 'status');
+      card.insertBefore(bar, tabs);
+
+      const mk = (id, icon, text, fn, cls) => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.id = id; b.className = cls || 'btn-sec';
+        b.innerHTML = `<i class="ph ${icon}"></i> <span>${text}</span>`;
+        b.addEventListener('click', fn);
+        return b;
+      };
+      const lyClear = byId('psLyricsClearBtn');
+      if (lyClear && lyClear.parentNode) {
+        lyClear.parentNode.insertBefore(mk('psGemImproveLyricsBtn', 'ph-pencil-simple-line', 'Mejorar letra', improveLyrics), lyClear);
+        lyClear.parentNode.insertBefore(mk('psGemBothBtn', 'ph-magic-wand', 'Generar ambos', generateBoth), lyClear);
+      }
+      const stClear = byId('psStyleClearBtn');
+      if (stClear && stClear.parentNode) {
+        stClear.parentNode.insertBefore(mk('psGemStyleBtn', 'ph-sparkle', 'Generar Style con Gemini', () => styleAI(false), 'btn-main'), stClear);
+        stClear.parentNode.insertBefore(mk('psGemImproveStyleBtn', 'ph-pencil-simple-line', 'Mejorar Style', () => styleAI(true)), stClear);
+      }
+      renderBar();
+    }
+
+    function setBusy(flag, label) {
+      busy = flag;
+      const host = byId('psGeminiState');
+      if (host && flag) host.innerHTML = '<i class="ph ph-spinner spinning"></i> ' + escHtml(label || 'Procesando…');
+      if (!flag) renderBar(); else {
+        ['psGemImproveLyricsBtn', 'psGemStyleBtn', 'psGemImproveStyleBtn', 'psGemBothBtn', 'psLyricsGenBtn', 'psStyleGenBtn'].forEach((id) => { const b = byId(id); if (b) b.disabled = true; });
+      }
+      if (!flag) ['psLyricsGenBtn', 'psStyleGenBtn'].forEach((id) => { const b = byId(id); if (b) b.disabled = false; });
+    }
+
+    async function post(path, body) {
+      const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store', credentials: 'same-origin', body: JSON.stringify(body) });
+      const data = await r.json().catch(() => ({}));
+      if (data && data.gemini) { status = data.gemini; }
+      if (!r.ok) {
+        const err = new Error(data.detail || ('Error HTTP ' + r.status));
+        err.code = data.code || '';
+        throw err;
+      }
+      return data;
+    }
+
+    function note(id, html) { const el = byId(id); if (el) el.innerHTML = html; }
+
+    function engineNote(data, kind) {
+      if (data.source === 'gemini') return `<i class="ph ph-check-circle" style="color:#34D399"></i> Google Gemini (${escHtml(data.model || '')}) · ${escHtml(data.engine_name || '')} · ${kind} · 0 créditos UdioAPI`;
+      return `<i class="ph ph-info" style="color:#FBBF24"></i> Motor alternativo: ${escHtml(data.engine_label || (data.source === 'local_semantic_engine' ? 'Motor semántico local' : data.source || ''))} (Gemini no respondió) · 0 créditos`;
+    }
+
+    async function styleAI(improve) {
+      if (busy) return null;
+      const payload = stylePayload({ improve: Boolean(improve), current_style: v('psStyleOutput') });
+      setBusy(true, improve ? 'Mejorando Style con Gemini…' : 'Generando Style con Gemini…');
+      try {
+        const data = await post('/api/prompt-studio/gemini/style', payload);
+        const out = String(data.style || data.prompt || '').trim();
+        if (!out) throw new Error('Respuesta vacía.');
+        setV('psStyleOutput', out);
+        note('psStyleEngineNote', engineNote(data, improve ? 'Style mejorado' : 'Style generado'));
+        _gtoast(improve ? 'Style mejorado.' : 'Style generado.', 'ok');
+        return data;
+      } catch (err) {
+        _gtoast('No se modificó tu Style: ' + err.message, 'err');
+        return null;
+      } finally { setBusy(false); }
+    }
+
+    async function improveLyrics() {
+      if (busy) return null;
+      const cur = v('psLyricsOutput');
+      if (cur.length < 20) { _gtoast('Primero generá o pegá una letra para mejorar.', 'warn'); return null; }
+      const keep = Boolean(byId('psLyricsKeepTitle') && byId('psLyricsKeepTitle').checked);
+      const payload = lyricsPayload({ current_lyrics: cur, current_title: v('psLyricsTitleOutput'), keep_title: keep });
+      setBusy(true, 'Mejorando letra con Gemini…');
+      try {
+        const data = await post('/api/prompt-studio/gemini/lyrics-improve', payload);
+        const out = String(data.lyrics || '').trim();
+        if (!out) throw new Error('Respuesta vacía.');
+        setV('psLyricsOutput', out);
+        if (data.title && !keep) setV('psLyricsTitleOutput', data.title);
+        note('psLyricsEngineNote', engineNote(data, 'Letra mejorada'));
+        _gtoast('Letra mejorada. Tu título se conservó si lo pediste.', 'ok');
+        return data;
+      } catch (err) {
+        _gtoast('No se modificó tu letra: ' + err.message, 'err');
+        return null;
+      } finally { setBusy(false); }
+    }
+
+    async function generateBoth() {
+      if (busy) return null;
+      const desc = v('psLyricsDesc') || v('psStyleDesc');
+      const payload = Object.assign(stylePayload({}), lyricsPayload({}), {
+        description: desc,
+        genre: v('psStyleGenre') || v('psLyricsGenre'),
+        structure: v('psLyricsStructure'),
+        additional_instructions: [v('psLyricsExtra'), v('psStyleExtra')].filter(Boolean).join('. '),
+      });
+      setBusy(true, 'Generando Style y Letra con Gemini…');
+      try {
+        const data = await post('/api/prompt-studio/gemini/both', payload);
+        if (!data.lyrics || !data.style) throw new Error('Resultado incompleto.');
+        setV('psLyricsOutput', data.lyrics);
+        if (data.title) setV('psLyricsTitleOutput', data.title);
+        setV('psStyleOutput', data.style);
+        note('psLyricsEngineNote', engineNote(data, 'Letra + Style'));
+        note('psStyleEngineNote', engineNote(data, 'Letra + Style'));
+        _gtoast('Style y Letra generados. Revisalos y editalos antes de usarlos en Crear.', 'ok');
+        return data;
+      } catch (err) {
+        _gtoast('No se modificó nada: ' + err.message, 'err');
+        return null;
+      } finally { setBusy(false); }
+    }
+
+    function init() { inject(); refreshStatus(); }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+
+    return { refreshStatus, styleAI, improveLyrics, generateBoth, getStatus: () => status, isBusy: () => busy, _payloads: { stylePayload, lyricsPayload } };
+  })();
+
   window.RodrixMultiEngine = (function () {
     let catalog = [];
     let defaultEngineId = 'udio_suno_v6';
