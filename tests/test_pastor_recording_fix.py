@@ -225,6 +225,29 @@ class TestPastorRecordingFix(unittest.TestCase):
     def test_08_pause_resume_seam_has_no_click(self):
         self.assertLessEqual(self.res["pause_resume"]["seamJump"], 50)
 
+    def test_09_fase2_diag_module_contracts_and_syntax(self):
+        diag_js = (ROOT / "assets" / "pastor_rec_diag.js").read_text(encoding="utf-8")
+        subprocess.run(["node", "--check", str(ROOT / "assets" / "pastor_rec_diag.js")], check=True, timeout=15)
+        self.assertIn("pastor_rec_diag.js?v=pastor-diag-20261215-2", self.html)
+        for marker in (
+            "pastor-diag-20261215-2",
+            "MediaRecorder.isTypeSupported",
+            "rodrix-diag-pcm",
+            "flush",
+            "Modo A1",
+            "Modo A2",
+            "Modo B",
+            "pastor_diag_pcm_crudo.wav",
+            "pastor_diag_pcm_procesado.wav",
+            "pastor_diag_directo.",
+            "Copiar informe técnico",
+            "seam_discontinuities_gt_015",
+            "applied_gain_in_proc_wav",
+        ):
+            self.assertIn(marker, diag_js, f"Falta marcador en pastor_rec_diag.js: {marker}")
+        self.assertNotIn("UDIO_API_KEY", diag_js)
+        self.assertNotIn("GEMINI_API_KEY", diag_js)
+
 
 if __name__ == "__main__":
     unittest.main()
