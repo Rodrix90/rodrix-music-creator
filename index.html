@@ -9524,6 +9524,10 @@ $('voBgVol').addEventListener('input', e => {
 let recAudioCtx = null;
 let recMediaStream = null;
 let recScriptNode = null;
+let recWorkletNode = null;
+let recWorkletLoaded = false;
+let recMuteGainNode = null;
+let recCaptureEngine = 'AudioWorkletNode';
 let recSourceNode = null;
 let recPcmChunks = []; // Array de Float32Array
 let recSampleRate = 44100;
@@ -9737,8 +9741,14 @@ async function startLiveRecording() {
       $('btnRecPlay').querySelector('i').className = 'ph ph-play-fill';
     }
     if (!recAudioCtx) {
-      recAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const AudioCtxCtor = window.AudioContext || window.webkitAudioContext;
+      try {
+        recAudioCtx = new AudioCtxCtor({ sampleRate: 48000 });
+      } catch (_srErr) {
+        recAudioCtx = new AudioCtxCtor();
+      }
       recSampleRate = recAudioCtx.sampleRate;
+      recWorkletLoaded = false;
     }
     if (recAudioCtx.state === 'suspended') {
       await recAudioCtx.resume();
@@ -9793,52 +9803,27 @@ async function startLiveRecording() {
     const analyser = recAudioCtx.createAnalyser();
     analyser.fftSize = 256;
 
-    // 3. ScriptProcessor con buffer de 4096 para captura fluida y baja latencia
-    recScriptNode = recAudioCtx.createScriptProcessor(4096, 1, 1);
-
-    // 4. Nodo de Silencio MUTE: mantiene activo el reloj de procesamiento Web Audio
-    // garantizando la ejecución continua de onaudioprocess sin reproducir el micrófono en los altavoces
+    // 3. Captura PCM continua: AudioWorkletNode en hilo dedicado (inmune a jank de UI/canvas en Android WebView)
+    //    con respaldo automático a ScriptProcessorNode si AudioWorklet no está disponible.
     const recMuteGain = recAudioCtx.createGain();
     recMuteGain.gain.value = 0.0;
+    recMuteGainNode = recMuteGain;
 
-    // Conectar nodos: Mic -> [Analyser, ScriptProcessor] -> MuteGain(0) -> Destination
     recSourceNode.connect(analyser);
-    recSourceNode.connect(recScriptNode);
-    recScriptNode.connect(recMuteGain);
-    recMuteGain.connect(recAudioCtx.destination);
 
-    // Conectar medidor VU-Meter estéreo de emisión con audio real del micrófono
-    startBroadcastVuMeter(recAudioCtx, recSourceNode);
-
-    console.log('[REC DIAG] AudioContext estado:', recAudioCtx.state, '| sampleRate:', recSampleRate);
-    const audioTracks = recMediaStream.getAudioTracks();
-    console.log('[REC DIAG] MediaStream activo:', recMediaStream.active, '| Pistas:', audioTracks.length, audioTracks.map(t => `${t.label || 'mic'} (enabled=${t.enabled}, state=${t.readyState})`).join(', '));
-
-    let isFirstChunk = isPunchInResume || (recPcmChunks.length === 0);
+    let isFirstChunk = true; // Siempre micro fade-in de 12ms al iniciar, reanudar o pisar (evita clic de empalme)
     let processCallbackCount = 0;
     let nonZeroSamplesSeen = 0;
 
-    recScriptNode.onaudioprocess = (e) => {
-      if (!recIsRecording) return;
+    function pushCapturedPcmChunk(chunk) {
+      if (!recIsRecording || !chunk || !chunk.length) return;
       processCallbackCount++;
-
-      // Silenciar explícitamente todos los canales de salida para garantizar silencio absoluto hacia destination
-      for (let ch = 0; ch < e.outputBuffer.numberOfChannels; ch++) {
-        e.outputBuffer.getChannelData(ch).fill(0);
-      }
-
-      const inputData = e.inputBuffer.getChannelData(0);
-      const chunk = new Float32Array(inputData);
-
-      // Verificación de presencia de señal de audio real
       for (let i = 0; i < chunk.length; i++) {
         if (Math.abs(chunk[i]) > 0.0001) {
           nonZeroSamplesSeen++;
           break;
         }
       }
-
-      // Micro fade-in de 12ms en el primer bloque para evitar clics o pops al iniciar / pisar
       if (isFirstChunk) {
         const fadeLen = Math.min(Math.floor(recSampleRate * 0.012), chunk.length);
         for (let i = 0; i < fadeLen; i++) {
@@ -9846,15 +9831,95 @@ async function startLiveRecording() {
         }
         isFirstChunk = false;
       }
-
       recPcmChunks.push(chunk);
       recDurationMs += (chunk.length / recSampleRate) * 1000;
-
-      // Diagnóstico seguro periódico cada ~1 segundo en consola
       if (processCallbackCount % 11 === 1) {
-        console.log(`[REC AUDIO] Callback #${processCallbackCount} | Chunks: ${recPcmChunks.length} | Tiempo: ${formatRecTime(recDurationMs)} | Audio activo: ${nonZeroSamplesSeen > 0}`);
+        console.log(`[REC AUDIO] Callback #${processCallbackCount} | Engine: ${recCaptureEngine} | Chunks: ${recPcmChunks.length} | Tiempo: ${formatRecTime(recDurationMs)} | Audio activo: ${nonZeroSamplesSeen > 0}`);
       }
-    };
+    }
+
+    let usingWorklet = false;
+    if (recAudioCtx.audioWorklet && typeof AudioWorkletNode === 'function') {
+      try {
+        if (!recWorkletLoaded) {
+          const workletSrc = `
+            class RodrixPcmRecorder extends AudioWorkletProcessor {
+              constructor() {
+                super();
+                this._buf = new Float32Array(4096);
+                this._off = 0;
+              }
+              process(inputs, outputs) {
+                const inp = inputs[0] && inputs[0][0];
+                if (outputs[0]) {
+                  for (let c = 0; c < outputs[0].length; c++) outputs[0][c].fill(0);
+                }
+                if (inp && inp.length) {
+                  let i = 0;
+                  while (i < inp.length) {
+                    const take = Math.min(inp.length - i, this._buf.length - this._off);
+                    this._buf.set(inp.subarray(i, i + take), this._off);
+                    this._off += take;
+                    i += take;
+                    if (this._off >= this._buf.length) {
+                      const out = this._buf;
+                      this.port.postMessage(out, [out.buffer]);
+                      this._buf = new Float32Array(4096);
+                      this._off = 0;
+                    }
+                  }
+                }
+                return true;
+              }
+            }
+            registerProcessor('rodrix-pcm-recorder', RodrixPcmRecorder);
+          `;
+          const wUrl = URL.createObjectURL(new Blob([workletSrc], { type: 'application/javascript' }));
+          try {
+            await recAudioCtx.audioWorklet.addModule(wUrl);
+            recWorkletLoaded = true;
+          } finally {
+            URL.revokeObjectURL(wUrl);
+          }
+        }
+        recWorkletNode = new AudioWorkletNode(recAudioCtx, 'rodrix-pcm-recorder', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
+        recWorkletNode.port.onmessage = (ev) => {
+          if (ev.data instanceof Float32Array) pushCapturedPcmChunk(ev.data);
+        };
+        recSourceNode.connect(recWorkletNode);
+        recWorkletNode.connect(recMuteGain);
+        recMuteGain.connect(recAudioCtx.destination);
+        recCaptureEngine = 'AudioWorkletNode';
+        usingWorklet = true;
+      } catch (wErr) {
+        console.warn('[REC DIAG] AudioWorklet no disponible, usando respaldo ScriptProcessorNode:', wErr);
+        recWorkletNode = null;
+      }
+    }
+
+    if (!usingWorklet) {
+      recCaptureEngine = 'ScriptProcessorNode';
+      recScriptNode = recAudioCtx.createScriptProcessor(4096, 1, 1);
+      recSourceNode.connect(recScriptNode);
+      recScriptNode.connect(recMuteGain);
+      recMuteGain.connect(recAudioCtx.destination);
+      recScriptNode.onaudioprocess = (e) => {
+        if (!recIsRecording) return;
+        for (let ch = 0; ch < e.outputBuffer.numberOfChannels; ch++) {
+          e.outputBuffer.getChannelData(ch).fill(0);
+        }
+        const inputData = e.inputBuffer.getChannelData(0);
+        pushCapturedPcmChunk(new Float32Array(inputData));
+      };
+    }
+
+    // Conectar medidor VU-Meter estéreo de emisión con audio real del micrófono
+    startBroadcastVuMeter(recAudioCtx, recSourceNode);
+
+    const audioTracks = recMediaStream.getAudioTracks();
+    const negSettings = audioTracks[0] && typeof audioTracks[0].getSettings === 'function' ? audioTracks[0].getSettings() : {};
+    console.log('[REC DIAG] AudioContext estado:', recAudioCtx.state, '| sampleRate:', recSampleRate, '| engine:', recCaptureEngine, '| negotiated:', JSON.stringify({ sr: negSettings.sampleRate, ch: negSettings.channelCount, ec: negSettings.echoCancellation, ns: negSettings.noiseSuppression, agc: negSettings.autoGainControl }));
+    console.log('[REC DIAG] MediaStream activo:', recMediaStream.active, '| Pistas:', audioTracks.length, audioTracks.map(t => `${t.label || 'mic'} (enabled=${t.enabled}, state=${t.readyState})`).join(', '));
 
     // Estados de UI
     recIsRecording = true;
@@ -9943,14 +10008,31 @@ function pauseLiveRecording() {
   cancelAnimationFrame(recAnimFrame);
   stopBroadcastVuMeter(true);
 
+  if (recWorkletNode) {
+    try { recWorkletNode.port.onmessage = null; } catch(e) {}
+    try { recWorkletNode.disconnect(); } catch(e) {}
+    recWorkletNode = null;
+  }
   if (recScriptNode) {
     recScriptNode.onaudioprocess = null;
     try { recScriptNode.disconnect(); } catch(e) {}
     recScriptNode = null;
   }
+  if (recMuteGainNode) {
+    try { recMuteGainNode.disconnect(); } catch(e) {}
+    recMuteGainNode = null;
+  }
   if (recSourceNode) {
     try { recSourceNode.disconnect(); } catch(e) {}
     recSourceNode = null;
+  }
+  // Micro fade-out de 12ms al final del último bloque para evitar clic al pausar o reanudar
+  if (recPcmChunks.length > 0) {
+    const lastChunk = recPcmChunks[recPcmChunks.length - 1];
+    const fadeOutLen = Math.min(Math.floor(recSampleRate * 0.012), lastChunk.length);
+    for (let i = 0; i < fadeOutLen; i++) {
+      lastChunk[lastChunk.length - fadeOutLen + i] *= ((fadeOutLen - 1 - i) / fadeOutLen);
+    }
   }
 
   $('recStatusDot').style.background = '#FBBF24';
@@ -10088,8 +10170,17 @@ function pcmToWav(pcmChunks, sampleRate) {
     offset += c.length;
   }
 
-  // Normalización de ganancia de estudio (igual que la grabadora nativa de Samsung)
-  // Lleva la voz al nivel profesional óptimo (-1 dBFS = 0.90) para que no sea un audio apagado
+  // 1. Eliminación de componente DC (frecuente en micrófonos MEMS Android; evita saltos/clics al amplificar)
+  if (totalLength > 0) {
+    let dcSum = 0;
+    for (let i = 0; i < totalLength; i++) dcSum += merged[i];
+    const dcOffset = dcSum / totalLength;
+    if (Math.abs(dcOffset) > 1e-6) {
+      for (let i = 0; i < totalLength; i++) merged[i] -= dcOffset;
+    }
+  }
+
+  // 2. Normalización de ganancia de estudio (-1 dBFS = 0.90) sin clipping
   let maxPeak = 0;
   for (let i = 0; i < totalLength; i++) {
     let abs = Math.abs(merged[i]);
@@ -10098,9 +10189,15 @@ function pcmToWav(pcmChunks, sampleRate) {
   if (maxPeak > 0.005) {
     let targetGain = Math.min(0.90 / maxPeak, 15.0);
     for (let i = 0; i < totalLength; i++) {
-      merged[i] *= targetGain;
+      merged[i] = Math.max(-0.99, Math.min(0.99, merged[i] * targetGain));
     }
   }
+
+  // 3. Micro fade-in (5ms) y micro fade-out (10ms) solo en los extremos del archivo WAV final
+  const edgeIn = Math.min(Math.floor(sampleRate * 0.005), totalLength);
+  for (let i = 0; i < edgeIn; i++) merged[i] *= (i / edgeIn);
+  const edgeOut = Math.min(Math.floor(sampleRate * 0.010), totalLength);
+  for (let i = 0; i < edgeOut; i++) merged[totalLength - edgeOut + i] *= ((edgeOut - 1 - i) / edgeOut);
 
   const numChannels = 1;
   const bytesPerSample = 2;
